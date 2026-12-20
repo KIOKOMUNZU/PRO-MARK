@@ -1,0 +1,174 @@
+/* ZELIMU CBC — READABLE LIGHT PORTAL
+   This file used to hold the dark navy "Gold Command Centre" theme. That theme
+   was written for a dark page, but the approved light dashboard loads after it,
+   so pale gold/cream text ended up on white surfaces and became unreadable.
+
+   The dark theme is retired. What remains here is a small, flat set of rules:
+   dark text on light surfaces, no glow, no blur, no gradient lettering.
+   Styling only: no markup, script, route or data flow is changed. */
+
+:root{
+  color-scheme:light;
+  --zr-ink:#12261e;        /* main text */
+  --zr-ink-2:#33473f;      /* secondary text */
+  --zr-muted:#4d5f58;      /* helper text (7:1 on white) */
+  --zr-green:#0b5d43;      /* brand */
+  --zr-green-dark:#063d2e;
+  --zr-link:#0a58b8;
+  --zr-line:#d5e2dc;
+  --zr-surface:#ffffff;
+  --zr-page:#f4f7f5;
+}
+
+/* ---------- Page ---------- */
+html body,
+html body:has(.z7){
+  background:var(--zr-page)!important;
+  color:var(--zr-ink)!important;
+}
+html body ::selection{background:#bfe3d3;color:#0b241b}
+
+/* No glow, blur or see-through text anywhere in the portal */
+html body .z7,
+html body .z7 *,
+html body #zelimuWorkspaceDisplay,
+html body #zelimuWorkspaceDisplay *{
+  text-shadow:none!important;
+  -webkit-backdrop-filter:none!important;
+  backdrop-filter:none!important;
+}
+html body .z7 h1,
+html body .z7 h1 em,
+html body .z7 h2,
+html body .z7 .z7-kpi-number{
+  background-image:none!important;
+  -webkit-background-clip:border-box!important;
+  background-clip:border-box!important;
+  -webkit-text-fill-color:currentColor!important;
+}
+html body .z7 h1 em{font-style:normal!important;color:var(--zr-green)!important}
+
+/* ---------- Sidebar brand ---------- */
+html body .z7 .z7-brand{align-items:center!important;gap:10px!important}
+html body .z7 .z7-logo{display:inline-flex!important;flex:0 0 40px!important;width:40px!important;height:40px!important;animation:none!important}
+html body .z7 .z7-logo svg{width:40px!important;height:40px!important;display:block!important;animation:none!important}
+html body .z7 .z7-nav button .chev{color:#cfe6dc!important;opacity:1!important}
+html body .z7 .z7-nav button.z7-current,
+html body .z7 .z7-nav button.z7-current span{color:#ffffff!important}
+html body .z7 .z7-nav button.z7-current{background:#0e7a57!important;border-color:#2a9a75!important;box-shadow:none!important}
+
+/* ---------- Top bar: one tidy row on desktop ---------- */
+html body .z7 .z7-toolbar{
+  background:var(--zr-surface)!important;
+  border-bottom:1px solid var(--zr-line)!important;
+  box-shadow:none!important;
+}
+@media (min-width:751px){
+  html body .z7 .z7-toolbar{height:72px!important;min-height:72px!important;flex-wrap:nowrap!important;gap:10px!important;padding:8px 18px!important}
+  html body .z7 .z7-pickers,
+  html body .z7 .z7-toolbar-right{display:flex!important;align-items:center!important;flex-wrap:nowrap!important;gap:8px!important;min-width:0!important}
+  html body .z7 .z7-pickers{flex:0 1 auto!important}
+  html body .z7 .z7-toolbar-right{flex:1 1 auto!important;justify-content:flex-end!important}
+  html body .z7 .z7-toolbar .z7-school-label{max-width:210px!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important}
+  html body .z7 .z7-toolbar select.z7-pick{width:auto!important;min-width:112px!important;max-width:150px!important;min-height:40px!important;font-size:13px!important}
+  html body .z7 .z7-toolbar .z7-search{width:clamp(140px,16vw,240px)!important;min-width:120px!important;min-height:40px!important;flex:0 1 auto!important}
+  html body .z7 .z7-toolbar .z7-user{min-width:0!important;max-width:150px!important}
+  html body .z7 .z7-toolbar .z7-bell,
+  html body .z7 .z7-toolbar .z7-signout,
+  html body .z7 .z7-toolbar .z7-avatar{flex:0 0 auto!important}
+  html body:has(.z7) .z7-workspace{margin-top:72px!important}
+}
+html body .z7 .z7-toolbar,
+html body .z7 .z7-toolbar .z7-user,
+html body .z7 .z7-toolbar #z7User{color:var(--zr-ink)!important}
+html body .z7 .z7-toolbar .z7-user small,
+html body .z7 .z7-toolbar #z7Role{color:var(--zr-muted)!important}
+html body .z7 .z7-toolbar .z7-bell{color:var(--zr-green)!important}
+html body .z7 .z7-toolbar select.z7-pick,
+html body .z7 .z7-toolbar .z7-search{background:#fff!important;color:var(--zr-ink)!important;border:1px solid #b9cbc3!important}
+html body .z7 .z7-toolbar .z7-search::placeholder{color:#5b6d66!important;opacity:1!important}
+html body .z7 .z7-toolbar .z7-signout{background:#fff!important;color:#9b1c1c!important;border:1px solid #9b1c1c!important}
+
+/* ---------- Heading ---------- */
+html body .z7 .z7-workspace{background:transparent!important;color:var(--zr-ink)!important}
+html body .z7 .z7-heading h1{color:var(--zr-ink)!important}
+html body .z7 .z7-heading p,
+html body .z7 #z7Subtitle,
+html body .z7 #z7LiveStatus,
+html body .z7 .z7-date{color:var(--zr-muted)!important;opacity:1!important}
+html body .z7 .z7-eyebrow,
+html body .z7 .z7-hero-term span{color:var(--zr-green)!important;opacity:1!important}
+html body .z7 .z7-hero-term{background:#fff!important;border:1px solid var(--zr-line)!important;box-shadow:none!important}
+html body .z7 .z7-hero-term b{color:var(--zr-ink)!important}
+html body .z7 .z7-refresh{background:#fff!important;color:var(--zr-green-dark)!important;border:1px solid #9fb9ae!important;box-shadow:none!important}
+html body .z7 .z7-quick{background:var(--zr-green)!important;color:#fff!important;box-shadow:none!important}
+html body .z7 .z7-sectiontitle{color:var(--zr-ink)!important;font-family:inherit!important;font-size:15px!important;font-weight:800!important}
+
+/* ---------- KPI cards ---------- */
+html body .z7 .z7-kpi{
+  display:flex!important;align-items:center!important;gap:12px!important;
+  padding:14px!important;min-height:96px!important;text-align:left!important;
+  box-shadow:none!important;animation:none!important;overflow:hidden!important;
+}
+html body .z7 .z7-kpi::before,
+html body .z7 .z7-kpi::after,
+html body .z7 .z7-shortcut::before,
+html body .z7 .z7-shortcut::after{display:none!important}
+html body .z7 .z7-kpi-meta{display:block!important;min-width:0!important;flex:1 1 auto!important}
+html body .z7 .z7-kpi-name{
+  color:var(--zr-ink-2)!important;font-size:12px!important;font-weight:800!important;
+  letter-spacing:.02em!important;text-transform:none!important;
+  white-space:normal!important;overflow:visible!important;line-height:1.25!important;
+}
+html body .z7 .z7-kpi-number{color:var(--zr-ink)!important;font-size:26px!important;font-weight:850!important;line-height:1.15!important;margin:2px 0!important}
+html body .z7 .z7-kpi-note{color:var(--zr-muted)!important;font-size:12px!important;line-height:1.3!important;white-space:normal!important}
+
+/* Flat icon badges (replace the glowing medals) */
+html body .z7 .z7-kpi-medal,
+html body .z7 .z7-shortcut-medal{
+  position:relative!important;display:grid!important;place-items:center!important;
+  flex:0 0 40px!important;width:40px!important;height:40px!important;border-radius:50%!important;
+  background:var(--zr-green-dark)!important;box-shadow:none!important;animation:none!important;filter:none!important;
+}
+html body .z7 .z7-kpi-medal svg,
+html body .z7 .z7-shortcut-medal svg{width:24px!important;height:24px!important;display:block!important;filter:none!important;animation:none!important}
+html body .z7 .z7-kpi-bubbles,
+html body .z7 .z7-medal-bubbles,
+html body .z7 .z7-particles,
+html body .z7 .z7-bubbles{display:none!important}
+
+/* ---------- Panels ---------- */
+html body .z7 .z7-panel{box-shadow:none!important;border:1px solid var(--zr-line)!important}
+html body .z7 .z7-panelhead h2{color:var(--zr-ink)!important}
+html body .z7 .z7-panel button.z7-link{color:var(--zr-link)!important}
+html body .z7 .z7-chart-context,
+html body .z7 .z7-empty,
+html body .z7 .z7-chart-loading,
+html body .z7 .z7-ringinner small,
+html body .z7 .z7-finlist{color:var(--zr-muted)!important}
+html body .z7 .z7-ringinner{color:var(--zr-ink)!important}
+html body .z7 .z7-actionrow{color:var(--zr-ink)!important}
+html body .z7 .z7-actionrow span{color:var(--zr-ink-2)!important}
+html body .z7 .z7-actionrow span:first-child{color:var(--zr-green)!important}
+html body .z7 .z7-tabs button{color:var(--zr-ink-2)!important;background:#eef3f0!important}
+html body .z7 .z7-tabs button.selected,
+html body .z7 .z7-tabs button[aria-selected="true"]{color:#fff!important;background:var(--zr-green)!important}
+
+/* ---------- Module shortcut tiles ---------- */
+html body .z7 .z7-shortcut{
+  display:flex!important;align-items:center!important;gap:10px!important;
+  padding:12px!important;min-height:76px!important;text-align:left!important;
+  box-shadow:none!important;animation:none!important;transform:none!important;overflow:hidden!important;
+}
+html body .z7 .z7-shortcut-meta{display:block!important;min-width:0!important}
+html body .z7 .z7-shortcut-meta strong{display:block!important;color:var(--zr-ink)!important;font-size:13px!important;line-height:1.25!important;white-space:normal!important}
+html body .z7 .z7-shortcut-meta small{display:block!important;margin-top:3px!important;color:var(--zr-muted)!important;font-size:10px!important;font-weight:700!important;letter-spacing:.03em!important;line-height:1.3!important;white-space:normal!important}
+@media (max-width:1500px) and (min-width:751px){
+  html body .z7 .z7-shortcuts{grid-template-columns:repeat(4,minmax(0,1fr))!important}
+  html body .z7 .z7-kpis{grid-template-columns:repeat(3,minmax(0,1fr))!important}
+}
+
+/* ---------- Motion ---------- */
+@media (prefers-reduced-motion:reduce){
+  html body .z7 *,html body #zelimuWorkspaceDisplay *{animation:none!important;transition:none!important}
+}
