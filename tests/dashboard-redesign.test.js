@@ -137,7 +137,7 @@ test('dashboard API requests time out instead of holding startup indefinitely',(
   assert.match(approvedDashboard,/signal:AbortSignal\.timeout\(20000\)/);
   assert.match(approvedDashboard,/finally\{[\s\S]*setDashboardBusy\(false\)[\s\S]*loading=false/);
   assert.match(dashboard,/zelimu-approved-dashboard\.js\?v=20261212-live-timeouts1/);
-  assert.match(dashboard,/02-dashboard\.js\?v=20261221-fee-receipt1/);
+  assert.match(dashboard,/02-dashboard\.js\?v=20261221-fee-receipt2/);
 });
 
 test('command-centre finance uses a compact role-protected summary endpoint',()=>{
@@ -163,6 +163,12 @@ test('fee schedules connect table entry, whole-schedule assignment, item payment
   assert.match(financeRoutes,/json_agg\(json_build_object\('description',ch\.description,'fee_category',fs\.fee_category,'amount',a\.amount\)/);
   assert.match(dashboardLogic,/heading\.textContent='Applied to'/);
   assert.match(dashboardLogic,/PRINT FULL SCHEDULE/);
+});
+
+test('finance balances can hide statement print controls without deleting learner ledger data',()=>{
+  assert.match(dashboardLogic,/\$\('sfBulkStatements'\)\?\.remove\(\)/);
+  assert.match(dashboardLogic,/\$\('sfLearnerBalances'\)\.querySelectorAll\('table tr'\)/);
+  assert.match(dashboardLogic,/PRINT STATEMENT/);
 });
 
 test('CSV and school-export downloads keep object URLs alive after click',()=>{
