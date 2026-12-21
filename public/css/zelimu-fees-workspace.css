@@ -91,3 +91,31 @@ body main.page #zelimuWorkspaceDisplay table:not(.merit-sheet):not(.zrc-table):n
   .sfw-actions{grid-template-columns:repeat(3,minmax(0,1fr))}
   #pm24Data.sfw .card-subsection{padding:22px 24px}
 }
+
+#pm24Data.sfw .sf-schedule-meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:14px;margin:16px 0}
+#pm24Data.sfw .sf-schedule-meta>label,#pm24Data.sfw .sf-schedule-notes{display:flex;flex-direction:column;gap:6px;color:var(--zd-ink);font-weight:600}
+#pm24Data.sfw .sf-schedule-meta input,#pm24Data.sfw .sf-schedule-meta select,#pm24Data.sfw .sf-schedule-notes textarea{width:100%;min-height:44px;box-sizing:border-box}
+#pm24Data.sfw .sf-schedule-table-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:20px 0 10px}
+#pm24Data.sfw .sf-schedule-table-heading h5{margin:0;color:var(--zd-forest);font-size:1rem}
+#pm24Data.sfw .sf-schedule-entry{min-width:700px}
+#pm24Data.sfw .sf-schedule-entry th,#pm24Data.sfw .sf-schedule-entry tfoot th{background:var(--zd-green-soft);color:var(--zd-forest);font-weight:700}
+#pm24Data.sfw .sf-schedule-entry input,#pm24Data.sfw .sf-schedule-entry select{width:100%;min-width:105px;min-height:42px;box-sizing:border-box}
+#pm24Data.sfw .sf-schedule-entry .sf-schedule-amount{min-width:120px;text-align:right}
+#pm24Data.sfw .sf-schedule-entry tfoot th:nth-child(2){text-align:right}
+#pm24Data.sfw .sf-schedule-notes{margin-top:16px}
+#pm24Data.sfw .sf-schedule-notes textarea{padding:10px;resize:vertical}
+#pm24Data.sfw .sf-allocation-table{min-width:760px}
+#pm24Data.sfw .sf-allocation-table th{background:var(--zd-green-soft);color:var(--zd-forest);font-weight:700}
+#pm24Data.sfw .sf-allocation-table input[type=checkbox]{width:20px;height:20px;accent-color:var(--zd-green)}
+#pm24Data.sfw .sf-allocation-table input[type=number]{width:140px;min-height:40px;text-align:right}
+#pm24Data.sfw .sf-allocation-table input:disabled{background:var(--zd-canvas);color:var(--zd-muted)}
+#pm24Data.sfw #sfAssignStructure{display:block;width:min(100%,650px);min-height:46px;margin:8px 0 12px}
+#pm24Data.sfw .sf-schedule-builder .sf-form-actions{margin-top:16px}
+#pm24Data.sfw .sfScheduleRemove:disabled,#pm24Data.sfw #sfPrintScheduleBtn:disabled{opacity:.55;cursor:not-allowed}
+
+@media (max-width:640px){
+  #pm24Data.sfw .sf-schedule-meta{grid-template-columns:1fr}
+  #pm24Data.sfw .sf-schedule-table-heading{align-items:flex-start;flex-direction:column}
+  #pm24Data.sfw .sf-schedule-table-heading .btn{width:100%}
+  #pm24Data.sfw .sf-schedule-entry,#pm24Data.sfw .sf-allocation-table{min-width:700px}
+}

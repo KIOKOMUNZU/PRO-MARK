@@ -4,7 +4,7 @@
    portal hard to read. This file now only loads small add-ons for the portal. */
 (function () {
   'use strict';
-  var version = '5';
+  var version = '6';
   ['zelimu-fees-workspace', 'zelimu-official-theme', 'zelimu-clear-text'].forEach(function (name) {
     var css = document.createElement('link');
     css.rel = 'stylesheet';

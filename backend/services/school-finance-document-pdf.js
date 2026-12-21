@@ -148,18 +148,20 @@ function renderFeeStructure({res,school,fee,items}){
  const leftEdge=pdf.page.margins.left;
  const cols=[
   {label:'NO.',x:leftEdge,width:36,align:'center'},
-  {label:'DESCRIPTION OF FEE',x:leftEdge+36,width:width-36-145},
-  {label:'AMOUNT (KES)',x:leftEdge+width-145,width:145,align:'right'}
+  {label:'FEE CATEGORY',x:leftEdge+36,width:105},
+  {label:'DESCRIPTION OF FEE',x:leftEdge+141,width:width-36-105-74-110},
+  {label:'TYPE',x:leftEdge+width-184,width:74,align:'center'},
+  {label:'AMOUNT (KES)',x:leftEdge+width-110,width:110,align:'right'}
  ];
  drawTableHeader(pdf,cols,school.primary_color);
  let total=0,index=0;
  for(const item of items){
   const amount=Number(item.amount)||0;total=money(total+amount);
   ensurePage(pdf,school,'SCHOOL FEE STRUCTURE',25,{tableColumns:cols});
-  tableRow(pdf,cols,[String(++index),item.name,fmt(amount)],{index:index-1,fontSize:9,padding:6});
+  tableRow(pdf,cols,[String(++index),item.fee_category||'Other',item.name,item.is_compulsory===false?'Optional':'Required',fmt(amount)],{index:index-1,fontSize:8,padding:6});
  }
  ensurePage(pdf,school,'SCHOOL FEE STRUCTURE',30,{tableColumns:cols});
- tableRow(pdf,cols,['','TOTAL FEES PAYABLE',fmt(total)],{index,bold:true,fontSize:10,padding:7});
+ tableRow(pdf,cols,['','','TOTAL FEES PAYABLE','',fmt(total)],{index,bold:true,fontSize:9,padding:7});
  pdf.moveDown(.85);
  const note=[...new Set(items.map(item=>String(item.print_notes||'').trim()).filter(Boolean))].join('\n');
  pdf.fillColor(safeColor(school.primary_color)).font('Helvetica-Bold').fontSize(9).text('OFFICIAL PAYMENT DETAILS');

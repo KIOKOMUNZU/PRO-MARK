@@ -27,7 +27,7 @@ router.get('/:schoolId/fee-structures/:id/pdf',schoolBoundary,roles(...VIEW),asy
  if(!fee)return res.status(404).json({error:'Fee structure not found'});
  const [schoolInfo,items]=await Promise.all([
   school(sid),
-  db.query(`SELECT id,name,amount,print_notes FROM school_fee_structures
+  db.query(`SELECT id,name,amount,print_notes,fee_category,is_compulsory FROM school_fee_structures
    WHERE school_id=$1
     AND academic_year_id IS NOT DISTINCT FROM $2
     AND term_id IS NOT DISTINCT FROM $3

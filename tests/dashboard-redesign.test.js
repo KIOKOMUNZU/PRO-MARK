@@ -137,7 +137,7 @@ test('dashboard API requests time out instead of holding startup indefinitely',(
   assert.match(approvedDashboard,/signal:AbortSignal\.timeout\(20000\)/);
   assert.match(approvedDashboard,/finally\{[\s\S]*setDashboardBusy\(false\)[\s\S]*loading=false/);
   assert.match(dashboard,/zelimu-approved-dashboard\.js\?v=20261212-live-timeouts1/);
-  assert.match(dashboard,/02-dashboard\.js\?v=20261212-itemized-finance1/);
+  assert.match(dashboard,/02-dashboard\.js\?v=20261221-fee-schedule1/);
 });
 
 test('command-centre finance uses a compact role-protected summary endpoint',()=>{
@@ -145,6 +145,16 @@ test('command-centre finance uses a compact role-protected summary endpoint',()=
   assert.match(financeRoutes,/res\.json\(\{summary:summary\.rows\[0\],payments:payments\.rows\}\)/);
   assert.match(approvedDashboard,/loadOptional\(canFinance,`\/api\/finance\/\$\{sid\}\/dashboard-overview`\)/);
   assert.doesNotMatch(approvedDashboard,/loadOptional\(canFinance,`\/api\/finance\/\$\{sid\}\/overview`\)/);
+});
+
+test('fee schedules connect table entry, whole-schedule assignment, item payment and print',()=>{
+  assert.match(dashboardLogic,/id="sfScheduleItems"/);
+  assert.match(dashboardLogic,/structures\/schedule/);
+  assert.match(financeRoutes,/router\.post\('\/:schoolId\/structures\/schedule',schoolBoundary,roles\(\.\.\.FINANCE_ACCESS\)/);
+  assert.match(financeRoutes,/router\.post\('\/:schoolId\/structures\/assign-schedule',schoolBoundary,roles\(\.\.\.FINANCE_ACCESS\)/);
+  assert.match(dashboardLogic,/class="sf-allocation-table"/);
+  assert.match(dashboardLogic,/class="sfItemSelect"/);
+  assert.match(dashboardLogic,/PRINT FULL SCHEDULE/);
 });
 
 test('CSV and school-export downloads keep object URLs alive after click',()=>{

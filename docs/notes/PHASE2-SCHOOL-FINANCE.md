@@ -4,6 +4,7 @@
 
 - A dedicated School Fees & Receipts workspace, separate from Platform Subscription Billing.
 - Separate named fee-item structures (such as Prep, Tuition or Meals), each with its own amount and academic year, term and class/stream scope.
+- Fee schedules can be entered as a shared class/year/term form with multiple fee-item rows, assigned to active learners together, and printed as one grouped table.
 - Idempotent assignment of a fee structure to active learners in the selected class.
 - Separate class-specific structures with editable printed instructions; updates affect future assignments without rewriting issued charges.
 - Safe removal: unused structures can be deleted, while structures with issued charges are archived to preserve the learner ledger.
@@ -12,7 +13,7 @@
 - PDF page dimensions follow the selected physical paper format, with transaction tables continuing across pages and class-bulk statements starting each learner on a new page.
 - Responsive payment entry layout for desktop and mobile screens.
 - Recording of learner payments with generated receipt numbers, method/reference/date/notes.
-- Automatic oldest-due-first payment allocation remains available; bursars can instead split a payment across selected fee items, with any remainder retained as learner account credit.
+- Automatic oldest-due-first payment allocation remains available; bursars can instead select fee-category rows and split a payment across specific outstanding items, with any remainder retained as learner account credit.
 - Fee-item bursary and discount credits capped at that item's remaining balance and recorded in the learner statement.
 - Safe voiding of unpaid fee charges with a required reason and audit record; allocated or adjusted charges cannot be voided, and statement history is preserved.
 - Ledger-derived learner balances: total valid charges less total valid payments, including prepaid credits.

@@ -206,6 +206,67 @@ router.post('/:schoolId/structures',schoolBoundary,roles(...FINANCE_ACCESS),asyn
  finally{if(c)c.release();}
 });
 
+router.post('/:schoolId/structures/schedule',schoolBoundary,roles(...FINANCE_ACCESS),async(req,res)=>{
+ let c;
+ try{
+  const sid=req.params.schoolId,b=req.body||{},items=Array.isArray(b.items)?b.items:[];
+  if(!items.length||items.length>50)
+   return res.status(400).json({error:'Add between 1 and 50 fee items to the schedule.'});
+  const learnerCategory=String(b.learner_category||'').trim();
+  const applicability=String(b.applicability||'ALL').toUpperCase();
+  const printNotes=String(b.print_notes||'');
+  if(learnerCategory.length>100||printNotes.length>2000||!validApplicability(applicability))
+   return res.status(400).json({error:'Check the learner category, applicability and printed instructions.'});
+  if(!validDate(b.due_on))
+   return res.status(400).json({error:'Invalid fee due date.'});
+  if(b.academic_year_id&&!UUID.test(String(b.academic_year_id))||
+     b.term_id&&!UUID.test(String(b.term_id))||
+     !UUID.test(String(b.class_id||'')))
+   return res.status(400).json({error:'Select a valid academic year, term and class.'});
+  const normalizedItems=items.map(item=>({
+   name:typeof item?.name==='string'?item.name.trim():'',
+   feeCategory:typeof item?.fee_category==='string'?item.fee_category.trim():'',
+   amount:item?.amount,
+   isCompulsory:item?.is_compulsory===undefined?true:item.is_compulsory
+  }));
+  if(normalizedItems.some(item=>!item.name||item.name.length>120||item.feeCategory.length>100||
+     !validMoney(item.amount)||(typeof item.isCompulsory!=='boolean')))
+   return res.status(400).json({error:'Each fee item needs a name, a valid amount, and a valid compulsory status.'});
+  const currency=String(b.currency||'KES').trim().toUpperCase();
+  if(currency!=='KES')
+   return res.status(400).json({error:'This school-finance release supports KES only.'});
+  if(b.academic_year_id){
+   const year=await db.query('SELECT 1 FROM academic_years WHERE id=$1 AND school_id=$2',[b.academic_year_id,sid]);
+   if(!year.rowCount)return res.status(400).json({error:'Academic year does not belong to this school.'});
+  }
+  if(b.term_id){
+   const term=await db.query('SELECT 1 FROM terms WHERE id=$1 AND school_id=$2 AND ($3::uuid IS NULL OR academic_year_id=$3)',[b.term_id,sid,b.academic_year_id||null]);
+   if(!term.rowCount)return res.status(400).json({error:'Term does not belong to this school and academic year.'});
+  }
+  const schoolClass=await db.query('SELECT 1 FROM classes WHERE id=$1 AND school_id=$2',[b.class_id,sid]);
+  if(!schoolClass.rowCount)return res.status(400).json({error:'Class does not belong to this school.'});
+  c=await db.pool.connect();
+  await c.query('BEGIN');
+  const structures=[];
+  for(const item of normalizedItems){
+   const created=(await c.query(`INSERT INTO school_fee_structures
+    (school_id,name,academic_year_id,term_id,class_id,amount,currency,due_on,print_notes,learner_category,fee_category,is_compulsory,applicability,created_by)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
+   [sid,item.name,b.academic_year_id||null,b.term_id||null,b.class_id,money(item.amount),currency,b.due_on||null,printNotes,learnerCategory,item.feeCategory,item.isCompulsory,applicability,req.user.user_id])).rows[0];
+   await c.query(`INSERT INTO audit_log(school_id,user_id,action,entity_type,entity_id,details)
+    VALUES($1,$2,'SCHOOL_FEE_STRUCTURE_CREATED','school_fee_structure',$3,$4::jsonb)`,
+   [sid,req.user.user_id,created.id,JSON.stringify({name:item.name,amount:money(item.amount),currency,class_id:b.class_id,academic_year_id:b.academic_year_id||null,term_id:b.term_id||null,learner_category:learnerCategory,fee_category:item.feeCategory,is_compulsory:item.isCompulsory,applicability,print_notes:printNotes})]);
+   structures.push(created);
+  }
+  await c.query('COMMIT');
+  res.status(201).json({structures});
+ }catch(error){
+  if(c)await c.query('ROLLBACK').catch(()=>{});
+  console.error('Create fee schedule failed:',error);
+  res.status(error.status||500).json({error:error.status?error.message:'Could not create the fee schedule.'});
+ }finally{if(c)c.release();}
+});
+
 router.patch('/:schoolId/structures/:structureId',schoolBoundary,roles(...FINANCE_ACCESS),async(req,res)=>{
  let c;
  try{
@@ -295,6 +356,58 @@ router.post('/:schoolId/structures/:structureId/assign',schoolBoundary,roles(...
   const created=inserted.rowCount;
   await c.query('COMMIT');res.status(201).json({assigned:created,already_assigned:learners.length-created,total_learners:learners.length,prepaid_accounts_updated:creditLearners.length});
  }catch(e){await c.query('ROLLBACK').catch(()=>{});res.status(e.status||400).json({error:e.message||'Unable to assign fee structure.'});}finally{c.release();}
+});
+
+router.post('/:schoolId/structures/assign-schedule',schoolBoundary,roles(...FINANCE_ACCESS),async(req,res)=>{
+ const sid=req.params.schoolId,c=await db.pool.connect();
+ try{
+  const ids=Array.isArray(req.body?.structure_ids)?[...new Set(req.body.structure_ids.map(String))]:[];
+  if(!ids.length||ids.length>50||ids.some(id=>!UUID.test(id)))
+   throw Object.assign(new Error('Select a valid fee schedule.'),{status:400});
+  await c.query('BEGIN');
+  const structures=(await c.query(`SELECT * FROM school_fee_structures
+   WHERE school_id=$1 AND id=ANY($2::uuid[]) AND is_active=true
+   ORDER BY id FOR UPDATE`,[sid,ids])).rows;
+  if(structures.length!==ids.length)
+   throw Object.assign(new Error('One or more active fee items in this schedule could not be found.'),{status:404});
+  const scope=['class_id','academic_year_id','term_id','learner_category','applicability'];
+  if(structures.some(fee=>scope.some(key=>fee[key]!==structures[0][key])))
+   throw Object.assign(new Error('Fee items must belong to the same class and academic schedule.'),{status:400});
+  const classId=structures[0].class_id;
+  if(!classId)throw Object.assign(new Error('Choose a class on this schedule before assigning it to learners.'),{status:400});
+  const learners=(await c.query(`SELECT id FROM learners
+   WHERE school_id=$1 AND class_id=$2 AND COALESCE(is_active,true)=true
+   ORDER BY admission_no FOR UPDATE`,[sid,classId])).rows;
+  const inserted=await c.query(`INSERT INTO school_fee_charges
+   (school_id,learner_id,fee_structure_id,description,amount,due_on,academic_year_id,term_id,created_by)
+   SELECT $1,l.id,f.id,f.name,f.amount,f.due_on,f.academic_year_id,f.term_id,$4
+   FROM learners l CROSS JOIN school_fee_structures f
+   WHERE l.school_id=$1 AND l.class_id=$3 AND COALESCE(l.is_active,true)=true
+    AND f.school_id=$1 AND f.id=ANY($2::uuid[]) AND f.is_active=true
+   ON CONFLICT(school_id,learner_id,fee_structure_id) DO NOTHING
+   RETURNING learner_id,fee_structure_id`,[sid,ids,classId,req.user.user_id]);
+  const learnerIds=learners.map(row=>row.id);
+  const creditLearners=learnerIds.length?(await c.query(`SELECT DISTINCT p.learner_id
+   FROM school_fee_payments p
+   WHERE p.school_id=$1 AND p.learner_id=ANY($2::uuid[]) AND p.status='CONFIRMED'
+    AND COALESCE(p.allocation_mode,'AUTO')='AUTO'
+    AND NOT EXISTS(SELECT 1 FROM school_fee_payment_reversals r WHERE r.school_id=p.school_id AND r.payment_id=p.id)
+    AND p.amount>COALESCE((SELECT sum(a.amount) FROM school_fee_payment_allocations a WHERE a.school_id=p.school_id AND a.payment_id=p.id),0)
+  `,[sid,learnerIds])).rows:[];
+  for(const learner of creditLearners)await allocateAvailablePayments(c,sid,learner.learner_id);
+  const expected=learners.length*structures.length;
+  await c.query('COMMIT');
+  res.status(201).json({
+   assigned:inserted.rowCount,
+   already_assigned:expected-inserted.rowCount,
+   total_learners:learners.length,
+   fee_items:structures.length,
+   prepaid_accounts_updated:creditLearners.length
+  });
+ }catch(error){
+  await c.query('ROLLBACK').catch(()=>{});
+  res.status(error.status||500).json({error:error.message||'Unable to assign fee schedule.'});
+ }finally{c.release();}
 });
 
 router.post('/:schoolId/payments',schoolBoundary,roles(...FINANCE_ACCESS),async(req,res)=>{
