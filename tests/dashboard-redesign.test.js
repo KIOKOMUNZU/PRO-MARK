@@ -137,7 +137,7 @@ test('dashboard API requests time out instead of holding startup indefinitely',(
   assert.match(approvedDashboard,/signal:AbortSignal\.timeout\(20000\)/);
   assert.match(approvedDashboard,/finally\{[\s\S]*setDashboardBusy\(false\)[\s\S]*loading=false/);
   assert.match(dashboard,/zelimu-approved-dashboard\.js\?v=20261212-live-timeouts1/);
-  assert.match(dashboard,/02-dashboard\.js\?v=20261221-fee-schedule1/);
+  assert.match(dashboard,/02-dashboard\.js\?v=20261221-fee-schedule2/);
 });
 
 test('command-centre finance uses a compact role-protected summary endpoint',()=>{
@@ -148,6 +148,8 @@ test('command-centre finance uses a compact role-protected summary endpoint',()=
 });
 
 test('fee schedules connect table entry, whole-schedule assignment, item payment and print',()=>{
+  assert.match(dashboardLogic,/financeYears=await api\(`\/api\/school\/\$\{sid\}\/academic-years`\)/);
+  assert.match(dashboardLogic,/No academic years found\. Create an academic year first\./);
   assert.match(dashboardLogic,/id="sfScheduleItems"/);
   assert.match(dashboardLogic,/structures\/schedule/);
   assert.match(financeRoutes,/router\.post\('\/:schoolId\/structures\/schedule',schoolBoundary,roles\(\.\.\.FINANCE_ACCESS\)/);
