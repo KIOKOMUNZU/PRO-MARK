@@ -63,24 +63,48 @@ test('credit balances are classified separately from outstanding balances',()=>{
 test('statement ledger shows payment allocations, item discounts, and charge voids',()=>{
  const ledger=documents.buildLedger({
   charges:[
-   {id:'tuition',description:'Tuition',amount:'1000.00',created_at:'2026-01-01T08:00:00Z'},
-   {id:'prep',description:'Prep',amount:'500.00',created_at:'2026-01-01T08:00:00Z'},
+   {id:'tuition',description:'Tuition fees',fee_category:'Tuition',amount:'1000.00',created_at:'2026-01-01T08:00:00Z'},
+   {id:'prep',description:'Prep materials',fee_category:'Prep',amount:'500.00',created_at:'2026-01-01T08:00:00Z'},
    {id:'void-item',description:'Old activity fee',amount:'100.00',created_at:'2026-01-02T08:00:00Z',voided_at:'2026-01-03T08:00:00Z',void_reason:'Fee entered in error'}
   ],
   payments:[{
    id:'payment',receipt_no:'RCP-1',amount:'800.00',payment_date:'2026-01-04',created_at:'2026-01-04T08:00:00Z',status:'CONFIRMED',
-   allocations:[{description:'Tuition',amount:600},{description:'Prep',amount:100}]
+   allocations:[
+    {charge_id:'tuition',fee_category:'Tuition',description:'Tuition fees',amount:600},
+    {charge_id:'prep',fee_category:'Prep',description:'Prep materials',amount:100}
+   ]
   }],
   adjustments:[{id:'discount',adjustment_type:'DISCOUNT',direction:'CREDIT',amount:'50.00',reason:'Approved bursary',charge_description:'Tuition',created_at:'2026-01-05T08:00:00Z',status:'APPROVED'}]
  });
  const paymentRows=ledger.transactions.filter(row=>row.paymentId==='payment');
 
  assert.deepEqual(paymentRows.map(row=>[row.feeItem,row.credit]),[
-  ['Tuition',600],['Prep',100],['On-account credit',100]
+  ['Tuition fees',600],['Prep materials',100],['On-account credit',100]
+ ]);
+ assert.deepEqual(paymentRows.slice(0,2).map(row=>[row.feeCategory,row.chargeBalance]),[
+  ['Tuition',400],['Prep',400]
  ]);
  assert.equal(ledger.transactions.some(row=>row.description.includes('Voided fee item · Old activity fee · Fee entered in error')),true);
  assert.equal(ledger.transactions.some(row=>row.description.includes('DISCOUNT · Tuition · Approved bursary')),true);
  assert.equal(ledger.closingBalance,650);
+});
+
+test('receipt allocations identify their fee category and balance after payment',()=>{
+ const ledger=documents.buildLedger({
+  charges:[{id:'tuition-charge',description:'Term 1 Tuition',fee_category:'Tuition',amount:'500.00',created_at:'2026-01-01T08:00:00Z'}],
+  payments:[{
+   id:'receipt-1',amount:'250.00',payment_date:'2026-01-02',created_at:'2026-01-02T08:00:00Z',status:'CONFIRMED',
+   allocations:[{charge_id:'tuition-charge',fee_category:'Tuition',description:'Term 1 Tuition',amount:'200.00'}]
+  }]
+ });
+ const rows=documents.receiptAllocationRows({id:'receipt-1'},ledger);
+
+ assert.deepEqual(rows.map(row=>[
+  documents.receiptItemLabel(row),row.amount,documents.receiptItemBalance(row)
+ ]),[
+  ['Tuition · Term 1 Tuition',200,'300.00'],
+  ['On-account credit',50,'Account credit']
+ ]);
 });
 
 test('database timestamps render as calendar dates instead of JavaScript date labels',()=>{

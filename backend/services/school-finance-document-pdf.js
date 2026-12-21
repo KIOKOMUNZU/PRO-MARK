@@ -183,9 +183,9 @@ function buildLedger({charges=[],payments=[],adjustments=[]}){
  const openingBalance=money(opening.reduce((sum,row)=>sum+(row.direction==='CREDIT'?-1:1)*Number(row.amount||0),0));
  const events=[];
  for(const row of charges){
-  events.push({date:dateOnly(row.created_at||row.due_on),sortDate:timestamp(row.created_at||row.due_on),id:String(row.id||''),type:'DEBIT',amount:money(row.amount),description:row.description||'Fee charge'});
+  events.push({date:dateOnly(row.created_at||row.due_on),sortDate:timestamp(row.created_at||row.due_on),id:String(row.id||''),chargeId:row.id,feeCategory:row.fee_category||'',type:'DEBIT',amount:money(row.amount),description:row.description||'Fee charge'});
   if(row.voided_at){
-   events.push({date:dateOnly(row.voided_at),sortDate:timestamp(row.voided_at),id:`${row.id||''}-void`,type:'CREDIT',amount:money(row.amount),description:`Voided fee item${row.description?` · ${row.description}`:''}${row.void_reason?` · ${row.void_reason}`:''}`});
+   events.push({date:dateOnly(row.voided_at),sortDate:timestamp(row.voided_at),id:`${row.id||''}-void`,chargeId:row.id,feeCategory:row.fee_category||'',type:'CREDIT',amount:money(row.amount),description:`Voided fee item${row.description?` · ${row.description}`:''}${row.void_reason?` · ${row.void_reason}`:''}`});
   }
  }
  for(const row of payments){
@@ -194,33 +194,36 @@ function buildLedger({charges=[],payments=[],adjustments=[]}){
   const allocated=money(allocations.reduce((sum,item)=>sum+Number(item.amount||0),0));
   const baseDescription=['Payment received',row.receipt_no,row.payment_method?String(row.payment_method).replaceAll('_',' '):'',row.reference?`Ref ${row.reference}`:''].filter(Boolean).join(' · ');
   const entries=allocations.map((item,index)=>({
-   amount:money(item.amount),description:`${baseDescription} · ${item.description||'Fee item'}`,
-   id:`${row.id||''}-allocation-${index}`,feeItem:item.description||'Fee item',sortOrder:index
+   amount:money(item.amount),description:`${baseDescription} · ${item.fee_category?`${item.fee_category} · `:''}${item.description||'Fee item'}`,
+   id:`${row.id||''}-allocation-${index}`,chargeId:item.charge_id||item.chargeId||null,
+   feeCategory:item.fee_category||'Other',feeItem:item.description||'Fee item',sortOrder:index
   }));
   const unallocated=money(Math.max(0,Number(row.amount)-allocated));
   if(unallocated>0.009||!entries.length)entries.push({
    amount:unallocated>0.009?unallocated:money(row.amount),description:`${baseDescription} · On-account credit`,
-   id:`${row.id||''}-account-credit`,feeItem:'On-account credit',sortOrder:entries.length
+   id:`${row.id||''}-account-credit`,feeCategory:'Account credit',feeItem:'On-account credit',sortOrder:entries.length
   });
   for(const entry of entries){
    events.push({
     date:dateOnly(row.payment_date),sortDate:timestamp(row.created_at||row.payment_date),paymentId:row.id,
     type:'CREDIT',amount:entry.amount,description:entry.description,id:entry.id,
-    feeItem:entry.feeItem,allocationAmount:entry.amount,sortGroup:String(row.id||''),sortOrder:entry.sortOrder
+    chargeId:entry.chargeId,feeCategory:entry.feeCategory,feeItem:entry.feeItem,
+    allocationAmount:entry.amount,sortGroup:String(row.id||''),sortOrder:entry.sortOrder
    });
    if(row.credit_note_no){
-    events.push({date:dateOnly(row.reversed_at),sortDate:timestamp(row.reversed_at),id:`${entry.id}-reversal`,type:'DEBIT',amount:entry.amount,description:`Reversal${row.credit_note_no?` · ${row.credit_note_no}`:''} · ${entry.feeItem}`});
+    events.push({date:dateOnly(row.reversed_at),sortDate:timestamp(row.reversed_at),id:`${entry.id}-reversal`,chargeId:entry.chargeId,feeCategory:entry.feeCategory,type:'DEBIT',amount:entry.amount,description:`Reversal${row.credit_note_no?` · ${row.credit_note_no}`:''} · ${entry.feeItem}`});
    }
   }
  }
  for(const row of adjustments){
   if(row.status!=='APPROVED'||row.adjustment_type==='OPENING_BALANCE')continue;
-  events.push({date:dateOnly(row.created_at),sortDate:timestamp(row.created_at),id:String(row.id||''),type:row.direction,amount:money(row.amount),description:`${String(row.adjustment_type||'ADJUSTMENT').replaceAll('_',' ')}${row.charge_description?` · ${row.charge_description}`:''}${row.reason?` · ${row.reason}`:''}`});
+  events.push({date:dateOnly(row.created_at),sortDate:timestamp(row.created_at),id:String(row.id||''),chargeId:row.charge_id||null,type:row.direction,amount:money(row.amount),description:`${String(row.adjustment_type||'ADJUSTMENT').replaceAll('_',' ')}${row.charge_description?` · ${row.charge_description}`:''}${row.reason?` · ${row.reason}`:''}`});
  }
  events.sort((a,b)=>a.date.localeCompare(b.date)||a.sortDate.localeCompare(b.sortDate)||
   String(a.sortGroup||a.id).localeCompare(String(b.sortGroup||b.id))||
   Number(a.sortOrder||0)-Number(b.sortOrder||0)||a.id.localeCompare(b.id));
  let balance=openingBalance,totalDebits=0,totalCredits=0;
+ const chargeBalances=new Map();
  const transactions=[{
   date:'—',description:'Opening Balance',debit:openingBalance>0?openingBalance:0,
   credit:openingBalance<0?Math.abs(openingBalance):0,balance
@@ -230,7 +233,13 @@ function buildLedger({charges=[],payments=[],adjustments=[]}){
   const credit=event.type==='CREDIT'?event.amount:0;
   balance=money(balance+debit-credit);
   totalDebits=money(totalDebits+debit);totalCredits=money(totalCredits+credit);
-  transactions.push({...event,debit,credit,balance});
+  let chargeBalance;
+  if(event.chargeId){
+   const chargeId=String(event.chargeId);
+   chargeBalance=money((chargeBalances.get(chargeId)||0)+debit-credit);
+   chargeBalances.set(chargeId,chargeBalance);
+  }
+  transactions.push({...event,debit,credit,balance,...(event.chargeId?{chargeBalance}:{})});
  }
  return {
   openingBalance,totalDebits,totalCredits,closingBalance:balance,transactions,
@@ -333,8 +342,24 @@ function amountInWords(value){
 function receiptAllocationRows(payment,ledger){
  const entries=ledger.transactions
   .filter(row=>row.paymentId===payment.id&&row.allocationAmount>0)
-  .map(row=>({description:row.feeItem||row.description,amount:row.allocationAmount}));
- return entries.length?entries:[{description:payment.notes||'School fees payment',amount:payment.amount}];
+  .map(row=>({
+   feeCategory:row.feeCategory||'',
+   description:row.feeItem||row.description,
+   amount:row.allocationAmount,
+   chargeBalance:row.chargeBalance!==null&&row.chargeBalance!==undefined&&Number.isFinite(Number(row.chargeBalance))?Number(row.chargeBalance):null,
+   onAccount:row.feeItem==='On-account credit'
+  }));
+ return entries.length?entries:[{feeCategory:'',description:payment.notes||'School fees payment',amount:payment.amount,chargeBalance:null,onAccount:false}];
+}
+
+function receiptItemLabel(row){
+ if(row.onAccount)return 'On-account credit';
+ const category=String(row.feeCategory||'').trim(),item=String(row.description||'Fee item').trim();
+ return category&&category.toLowerCase()!==item.toLowerCase()?`${category} · ${item}`:item;
+}
+
+function receiptItemBalance(row){
+ return row.onAccount?'Account credit':row.chargeBalance===null?'—':fmt(Math.max(0,row.chargeBalance));
 }
 
 function renderReceipt({res,school,payment,ledger,format='A5'}){
@@ -377,17 +402,13 @@ function renderReceipt({res,school,payment,ledger,format='A5'}){
   }
  });
  pdf.moveDown(.45);
- const cols=thermal?[
-  {label:'DESCRIPTION',x:left,width:width*.51},
-  {label:'REFERENCE',x:left+width*.51,width:width*.26,align:'left'},
-  {label:'AMOUNT',x:left+width*.77,width:width*.23,align:'right'}
- ]:[
-  {label:'DESCRIPTION',x:left,width:width*.47},
-  {label:'REFERENCE',x:left+width*.47,width:width*.31},
-  {label:'AMOUNT (KES)',x:left+width*.78,width:width*.22,align:'right'}
+ const cols=[
+  {label:'FEE CATEGORY / ITEM',x:left,width:width*.5},
+  {label:'APPLIED (KES)',x:left+width*.5,width:width*.25,align:'right'},
+  {label:'BALANCE (KES)',x:left+width*.75,width:width*.25,align:'right'}
  ];
  drawTableHeader(pdf,cols,school.primary_color,{height:thermal?19:21,fontSize:thermal?6:7});
- receiptAllocationRows(payment,ledger).forEach((row,index)=>tableRow(pdf,cols,[row.description,payment.reference||'—',fmt(row.amount)],{fontSize:thermal?6:7,padding:4,index}));
+ receiptAllocationRows(payment,ledger).forEach((row,index)=>tableRow(pdf,cols,[receiptItemLabel(row),fmt(row.amount),receiptItemBalance(row)],{fontSize:thermal?6:7,padding:4,index}));
  pdf.moveDown(.6);
  const amountY=pdf.y,amountBoxHeight=thermal||format==='A6'?46:58;
  pdf.save().roundedRect(left,amountY,width,amountBoxHeight,3).fill('#eaf3ff');
@@ -469,12 +490,12 @@ function renderA6Receipt(pdf,school,payment,ledger){
  }
  y+=2;
  const columns=[
-  {label:'DESCRIPTION',x:left,width:width*.46},
-  {label:'REFERENCE',x:left+width*.46,width:width*.31},
-  {label:'AMOUNT',x:left+width*.77,width:width*.23,align:'right'}
+  {label:'FEE CATEGORY / ITEM',x:left,width:width*.5},
+  {label:'APPLIED (KES)',x:left+width*.5,width:width*.25,align:'right'},
+  {label:'BALANCE (KES)',x:left+width*.75,width:width*.25,align:'right'}
  ];
  pdf.y=y;drawTableHeader(pdf,columns,primary,{height:17,fontSize:5.5});
- receiptAllocationRows(payment,ledger).forEach((row,index)=>tableRow(pdf,columns,[row.description,payment.reference||'—',fmt(row.amount)],{fontSize:6,padding:3,index}));
+ receiptAllocationRows(payment,ledger).forEach((row,index)=>tableRow(pdf,columns,[receiptItemLabel(row),fmt(row.amount),receiptItemBalance(row)],{fontSize:5.5,padding:3,index}));
  y=pdf.y+4;
  pdf.save().roundedRect(left,y,width,39,2).fill('#eaf3ff');
  pdf.fillColor(primary).font('Helvetica-Bold').fontSize(7).text('AMOUNT RECEIVED',left+4,y+4,{width:width-8,align:'center'});
@@ -522,5 +543,6 @@ function newStatementReference(learner){
 }
 
 module.exports={
- buildLedger,drawStatement,fmt,money,newStatementReference,renderFeeStructure,renderReceipt,schoolHeader,startPdf
+ buildLedger,drawStatement,fmt,money,newStatementReference,receiptAllocationRows,receiptItemBalance,receiptItemLabel,
+ renderFeeStructure,renderReceipt,schoolHeader,startPdf
 };
