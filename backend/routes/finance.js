@@ -114,7 +114,7 @@ router.get('/:schoolId/overview',schoolBoundary,roles(...FINANCE_READ),async(req
     WHERE l.school_id=$1 AND COALESCE(l.is_active,true)=true ORDER BY c.name,c.stream,l.last_name,l.first_name`,[sid])
   ]);
   res.json({structures:structures.rows,learners:learners.rows,charges:charges.rows.map(x=>({...x,amount_paid:money(x.amount_paid),item_credits:money(x.item_credits),item_debits:money(x.item_debits),balance:money(Math.max(0,Number(x.amount)-Number(x.amount_paid)-Number(x.item_credits)+Number(x.item_debits)))})),payments:payments.rows,balances:balances.rows,summary:summary.rows[0]});
- }catch(e){console.error('School finance overview failed:',e);res.status(500).json({error:'Unable to load school finance records. Verify that migrations 028_school_finance_core.sql, 033_school_fee_ledger_integrity.sql, 034_school_fee_structure_print_notes.sql, 049_finance_document_enrichment.sql, and tracked migration 007_itemized_school_fee_ledger.sql have been applied.'});}
+ }catch(e){console.error('School finance overview failed:',e);res.status(500).json({error:'Unable to load school finance records. Check the server log for the database error and confirm tracked migration 007_itemized_school_fee_ledger.sql has been applied to this database with npm run db:migrate.'});}
 });
 
 router.get('/:schoolId/learners/:learnerId/fee-items',schoolBoundary,roles(...FINANCE_ACCESS),async(req,res)=>{
