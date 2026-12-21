@@ -84,7 +84,21 @@ router.get('/:schoolId/overview',schoolBoundary,roles(...FINANCE_READ),async(req
    db.query(`SELECT fs.*,ay.year_label,t.name term_name,c.name class_name,c.stream FROM school_fee_structures fs LEFT JOIN academic_years ay ON ay.id=fs.academic_year_id LEFT JOIN terms t ON t.id=fs.term_id LEFT JOIN classes c ON c.id=fs.class_id WHERE fs.school_id=$1 ORDER BY fs.is_active DESC,fs.created_at DESC`,[sid]),
    db.query(`SELECT l.id,l.admission_no,l.first_name,l.middle_name,l.last_name,l.class_id,c.name class_name,c.stream FROM learners l LEFT JOIN classes c ON c.id=l.class_id WHERE l.school_id=$1 AND COALESCE(l.is_active,true)=true ORDER BY c.name,c.stream,l.last_name,l.first_name`,[sid]),
    db.query(`SELECT ch.id,ch.learner_id,ch.description,ch.amount,ch.due_on,ch.created_at,l.admission_no,l.first_name,l.middle_name,l.last_name,l.class_id,c.name class_name,c.stream,COALESCE(a.allocated,0) amount_paid,COALESCE(adj.credits,0) item_credits,COALESCE(adj.debits,0) item_debits FROM school_fee_charges ch JOIN learners l ON l.id=ch.learner_id LEFT JOIN classes c ON c.id=l.class_id LEFT JOIN (SELECT a.charge_id,sum(a.amount) allocated FROM school_fee_payment_allocations a JOIN school_fee_payments p ON p.id=a.payment_id AND p.status='CONFIRMED' AND NOT EXISTS(SELECT 1 FROM school_fee_payment_reversals r WHERE r.school_id=p.school_id AND r.payment_id=p.id) WHERE a.school_id=$1 GROUP BY a.charge_id) a ON a.charge_id=ch.id LEFT JOIN (SELECT charge_id,sum(amount) FILTER(WHERE direction='CREDIT') credits,sum(amount) FILTER(WHERE direction='DEBIT') debits FROM school_finance_adjustments WHERE school_id=$1 AND status='APPROVED' AND charge_id IS NOT NULL GROUP BY charge_id) adj ON adj.charge_id=ch.id WHERE ch.school_id=$1 AND ch.voided_at IS NULL ORDER BY ch.due_on NULLS LAST,ch.created_at DESC LIMIT 500`,[sid]),
-   db.query(`SELECT p.*,l.admission_no,l.first_name,l.middle_name,l.last_name,l.class_id,c.name class_name,c.stream,r.credit_note_no,r.reason reversal_reason,r.created_at reversed_at,(r.id IS NOT NULL) reversed FROM school_fee_payments p JOIN learners l ON l.id=p.learner_id LEFT JOIN classes c ON c.id=l.class_id LEFT JOIN school_fee_payment_reversals r ON r.school_id=p.school_id AND r.payment_id=p.id WHERE p.school_id=$1 ORDER BY p.payment_date DESC,p.created_at DESC LIMIT 100`,[sid]),
+   db.query(`SELECT p.*,l.admission_no,l.first_name,l.middle_name,l.last_name,l.class_id,c.name class_name,c.stream,
+      r.credit_note_no,r.reason reversal_reason,r.created_at reversed_at,(r.id IS NOT NULL) reversed,
+      COALESCE((
+       SELECT json_agg(json_build_object('description',ch.description,'fee_category',fs.fee_category,'amount',a.amount)
+        ORDER BY ch.due_on NULLS LAST,ch.created_at,ch.id)
+       FROM school_fee_payment_allocations a
+       JOIN school_fee_charges ch ON ch.school_id=a.school_id AND ch.id=a.charge_id
+       LEFT JOIN school_fee_structures fs ON fs.school_id=ch.school_id AND fs.id=ch.fee_structure_id
+       WHERE a.school_id=p.school_id AND a.payment_id=p.id
+      ),'[]'::json) allocations
+     FROM school_fee_payments p
+     JOIN learners l ON l.id=p.learner_id
+     LEFT JOIN classes c ON c.id=l.class_id
+     LEFT JOIN school_fee_payment_reversals r ON r.school_id=p.school_id AND r.payment_id=p.id
+     WHERE p.school_id=$1 ORDER BY p.payment_date DESC,p.created_at DESC LIMIT 100`,[sid]),
    db.query(`SELECT COALESCE(charged.total,0) charged,COALESCE(received.total,0) collected,
       COALESCE(received.collected_today,0) collected_today,COALESCE(received.collected_this_month,0) collected_this_month,
       COALESCE(charged.total,0)-COALESCE(received.ledger_credits,0) net_balance,
@@ -303,6 +317,42 @@ router.patch('/:schoolId/structures/:structureId',schoolBoundary,roles(...FINANC
   res.json(updated);
  }catch(e){if(c)await c.query('ROLLBACK').catch(()=>{});console.error('Update fee structure failed:',e);res.status(500).json({error:'Could not update fee structure. Ensure migrations 034_school_fee_structure_print_notes.sql and 049_finance_document_enrichment.sql have been applied.'});}
  finally{if(c)c.release();}
+});
+
+router.delete('/:schoolId/structures/schedule',schoolBoundary,roles(...FINANCE_ACCESS),async(req,res)=>{
+ let c;
+ try{
+  const sid=req.params.schoolId,ids=Array.isArray(req.body?.structure_ids)?[...new Set(req.body.structure_ids.map(String))]:[];
+  if(!ids.length||ids.length>50||ids.some(id=>!UUID.test(id)))
+   return res.status(400).json({error:'Select a valid fee schedule to remove.'});
+  c=await db.pool.connect();
+  await c.query('BEGIN');
+  const structures=(await c.query(`SELECT id,name FROM school_fee_structures
+   WHERE school_id=$1 AND id=ANY($2::uuid[]) ORDER BY id FOR UPDATE`,[sid,ids])).rows;
+  if(structures.length!==ids.length)
+   throw Object.assign(new Error('One or more fee items in this schedule could not be found.'),{status:404});
+  let archived=0,deleted=0;
+  for(const structure of structures){
+   const count=Number((await c.query('SELECT count(*)::int count FROM school_fee_charges WHERE school_id=$1 AND fee_structure_id=$2',[sid,structure.id])).rows[0].count);
+   const action=count?'ARCHIVED':'DELETED';
+   if(count){
+    await c.query('UPDATE school_fee_structures SET is_active=false,updated_at=now() WHERE id=$1 AND school_id=$2',[structure.id,sid]);
+    archived++;
+   }else{
+    await c.query('DELETE FROM school_fee_structures WHERE id=$1 AND school_id=$2',[structure.id,sid]);
+    deleted++;
+   }
+   await c.query(`INSERT INTO audit_log(school_id,user_id,action,entity_type,entity_id,details)
+    VALUES($1,$2,$3,'school_fee_structure',$4,$5::jsonb)`,
+   [sid,req.user.user_id,action==='ARCHIVED'?'SCHOOL_FEE_STRUCTURE_ARCHIVED':'SCHOOL_FEE_STRUCTURE_DELETED',structure.id,JSON.stringify({name:structure.name,existing_charges:count,schedule_removal:true})]);
+  }
+  await c.query('COMMIT');
+  res.json({ok:true,archived,deleted,total:structures.length});
+ }catch(error){
+  if(c)await c.query('ROLLBACK').catch(()=>{});
+  console.error('Remove fee schedule failed:',error);
+  res.status(error.status||500).json({error:error.status?error.message:'Could not remove fee schedule.'});
+ }finally{if(c)c.release();}
 });
 
 router.delete('/:schoolId/structures/:structureId',schoolBoundary,roles(...FINANCE_ACCESS),async(req,res)=>{

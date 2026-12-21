@@ -2555,22 +2555,23 @@ async function renderSchoolFinanceModule(){
  box.insertAdjacentHTML('beforeend',`<div class="card-subsection"><div class="section-title"><div><h3>Expenditure register</h3><p class="muted small">Record expenses, submit them for approval, and preserve a complete status history. Only paid expenses count as cash outflow.</p></div>${isAdmin?'<button type="button" class="btn secondary" id="sfAddExpenseCategory">ADD CATEGORY</button>':''}</div><div id="sfExpenseSummary" class="analytics-kpis"><div class="notice">Loading expenditure summary…</div></div><form id="sfExpenseForm" class="sf-payment-form"><label>Category<select name="category_id" id="sfExpenseCategory" required><option value="">Loading categories…</option></select></label><label>Description<input name="description" maxlength="500" required></label><label>Amount (KES)<input name="amount" type="number" min="0.01" step="0.01" required></label><label>Payment method<select name="payment_method"><option value="CASH">Cash</option><option value="MPESA">M-Pesa</option><option value="BANK">Bank deposit</option><option value="CHEQUE">Cheque</option><option value="OTHER">Other</option></select></label><label>Reference<input name="payment_reference" maxlength="120"></label><label>Supplier / recipient<input name="supplier" maxlength="200"></label><label>Transaction date<input name="transaction_date" type="date" value="${new Date().toISOString().slice(0,10)}" required></label><button class="btn primary" type="submit">RECORD EXPENSE</button></form><div id="sfExpenseMsg" role="status" class="muted small"></div><div class="grid"><label>From<input type="date" id="sfExpenseFrom"></label><label>To<input type="date" id="sfExpenseTo"></label><label>Status<select id="sfExpenseStatus"><option value="">All statuses</option><option>RECORDED</option><option>SUBMITTED</option><option>APPROVED</option><option>REJECTED</option><option>PAID</option><option>CANCELLED</option></select></label><button class="btn secondary" id="sfExpenseFilter" type="button">FILTER EXPENSES</button></div><div id="sfExpenseList" class="table-wrap"><div class="notice">Loading expenses…</div></div></div>`);
  box.insertAdjacentHTML('beforeend','<div class="card-subsection"><div class="section-title"><div><h3>Financial cash-flow report</h3><p class="muted small">Confirmed receipts less approved expenses marked paid. Reversed receipts are excluded.</p></div><div class="actions"><button type="button" class="btn secondary" id="sfCashFlowRun">RUN REPORT</button><button type="button" class="btn secondary" id="sfCashFlowCsv" disabled>EXPORT CSV</button></div></div><div id="sfCashFlowSummary" class="notice">Choose a date range and run the report.</div><div id="sfCashFlowReport" class="table-wrap"></div></div>');
  const fmt=v=>Number(v||0).toLocaleString('en-KE',{minimumFractionDigits:2,maximumFractionDigits:2});
- const assignmentSchedules=new Map();
- const makeFeeScheduleGroups=structures=>{
+ const assignmentSchedules=new Map(),feeStructureSchedules=new Map();
+ const makeFeeScheduleGroups=(structures,activeOnly=true)=>{
   const groups=new Map();
-  (structures||[]).filter(fee=>fee.is_active).forEach(fee=>{
+  (structures||[]).filter(fee=>!activeOnly||fee.is_active).forEach(fee=>{
    const key=JSON.stringify([fee.class_id||'',fee.academic_year_id||'',fee.term_id||'',fee.learner_category||'',fee.applicability||'ALL']);
    if(!groups.has(key))groups.set(key,{items:[],fee});
    groups.get(key).items.push(fee);
   });
   return [...groups.values()].map(group=>({
    ...group,
-   total:group.items.reduce((sum,item)=>sum+Number(item.amount||0),0),
+   activeItems:group.items.filter(item=>item.is_active),
+   total:group.items.filter(item=>item.is_active).reduce((sum,item)=>sum+Number(item.amount||0),0),
    label:[
     group.fee.year_label,
     group.fee.term_name,
     [group.fee.class_name,group.fee.stream].filter(Boolean).join(' '),
-    `${group.items.length} item(s) · KES ${fmt(group.items.reduce((sum,item)=>sum+Number(item.amount||0),0))}`
+    `${group.items.filter(item=>item.is_active).length} active item(s) · KES ${fmt(group.items.filter(item=>item.is_active).reduce((sum,item)=>sum+Number(item.amount||0),0))}`
    ].filter(Boolean).join(' · ')
   }));
  };
@@ -2583,17 +2584,41 @@ async function renderSchoolFinanceModule(){
   try{
    const d=await api(`/api/finance/${sid}/overview`);window.__zelimuFinancePayments=d.payments||[];window.__zelimuFeeStructures=d.structures||[];const sum=d.summary||{};
    $('sfSummary').innerHTML=[['Total charges',`KES ${fmt(sum.charged)}`],['Net payments received',`KES ${fmt(sum.collected)}`],['Collected today',`KES ${fmt(sum.collected_today)}`],['Collected this month',`KES ${fmt(sum.collected_this_month)}`],['Outstanding balance',`KES ${fmt(sum.outstanding)}`],['Prepaid credit',`KES ${fmt(sum.prepaid_credit)}`],['Fee structures',(d.structures||[]).filter(x=>x.is_active).length]].map(x=>`<div class="analytics-kpi"><span>${esc(x[0])}</span><strong>${esc(String(x[1]))}</strong></div>`).join('');
-   assignmentSchedules.clear();
+   assignmentSchedules.clear();feeStructureSchedules.clear();
    const feeSchedules=makeFeeScheduleGroups(d.structures);
    $('sfAssignStructure').innerHTML='<option value="">Select fee schedule</option>'+feeSchedules.map(group=>{const id=group.items[0].id;assignmentSchedules.set(String(id),group);return `<option value="${esc(id)}">${esc(group.label)}</option>`;}).join('');
    refreshFeeSchedulePrint();
-   $('sfStructures').innerHTML=`<table><thead><tr><th>Fee item</th><th>Category</th><th>Year / term</th><th>Class / stream</th><th>Amount</th><th>Due date</th><th>Status</th><th>Actions</th></tr></thead><tbody>${(d.structures||[]).map(x=>`<tr class="${x.is_active?'':'sf-archived'}"><td>${esc(x.name)}${x.print_notes?'<br><small>Has printed instructions</small>':''}</td><td>${esc(x.fee_category||'—')}</td><td>${esc([x.year_label,x.term_name].filter(Boolean).join(' · ')||'—')}</td><td>${esc((x.class_name||'All classes')+' '+(x.stream||''))}</td><td>${esc(x.currency)} ${fmt(x.amount)}</td><td>${esc(String(x.due_on||'').slice(0,10)||'—')}</td><td>${x.is_active?'Active':'Archived'}</td><td><div class="sf-row-actions"><button type="button" class="btn secondary sfPrintStructure" data-structure-id="${x.id}">PRINT SCHEDULE</button>${isFinance?`${x.is_active?`<button type="button" class="btn secondary sfEditStructure" data-structure-id="${x.id}">EDIT</button>`:`<button type="button" class="btn secondary sfRestoreStructure" data-structure-id="${x.id}">RESTORE</button>`}<button type="button" class="btn danger sfRemoveStructure" data-structure-id="${x.id}">REMOVE</button>`:''}</div></td></tr>`).join('')||'<tr><td colspan="8">No fee items created yet.</td></tr>'}</tbody></table>`;
+   const allSchedules=makeFeeScheduleGroups(d.structures,false);
+   allSchedules.forEach(group=>group.items.forEach(item=>feeStructureSchedules.set(String(item.id),group)));
+   $('sfStructures').innerHTML=allSchedules.map(group=>{
+    const activeCount=group.activeItems.length,scheduleId=group.items[0].id;
+    const rows=group.items.map(item=>`<tr class="${item.is_active?'':'sf-archived'}"><td>${esc(item.name)}${item.print_notes?'<br><small>Has printed instructions</small>':''}</td><td>${esc(item.fee_category||'—')}</td><td>${esc(item.currency)} ${fmt(item.amount)}</td><td>${esc(String(item.due_on||'').slice(0,10)||'—')}</td><td>${item.is_active?'Active':'Archived'}</td><td><div class="sf-row-actions">${isFinance?`${item.is_active?`<button type="button" class="btn secondary sfEditStructure" data-structure-id="${esc(item.id)}">EDIT</button>`:`<button type="button" class="btn secondary sfRestoreStructure" data-structure-id="${esc(item.id)}">RESTORE</button>`}<button type="button" class="btn danger sfRemoveStructure" data-structure-id="${esc(item.id)}">REMOVE</button>`:''}</div></td></tr>`).join('');
+    return `<details class="record-class-group sf-schedule-group"><summary>${esc(group.label||'Fee schedule')}<span>${activeCount} active · ${group.items.length} total · KES ${fmt(group.total)}</span></summary><div class="sf-schedule-actions"><button type="button" class="btn secondary sfPrintStructure" data-structure-id="${esc(scheduleId)}">PRINT SCHEDULE</button>${isFinance?`<button type="button" class="btn danger sfRemoveSchedule" data-structure-id="${esc(scheduleId)}">REMOVE SCHEDULE</button>`:''}</div><div class="table-wrap"><table><thead><tr><th>Fee item</th><th>Category</th><th>Amount</th><th>Due date</th><th>Status</th><th>Actions</th></tr></thead><tbody>${rows}</tbody></table></div></details>`;
+   }).join('')||'<div class="notice">No fee schedules created yet.</div>';
    const groupByClass=rows=>{const groups=new Map();rows.forEach(row=>{const key=row.class_id||'unassigned';if(!groups.has(key))groups.set(key,{label:row.class_name?`${row.class_name}${row.stream?' · '+row.stream:''}`:'Other / unassigned',rows:[]});groups.get(key).rows.push(row);});return [...groups.values()];};
    const outstanding=(d.charges||[]).filter(x=>Number(x.balance)>0.009);
    $('sfCharges').innerHTML=groupByClass(outstanding).map(group=>{const due=group.rows.reduce((total,x)=>total+Number(x.balance||0),0);return `<details class="record-class-group"><summary>${esc(group.label)}<span>${group.rows.length} outstanding charge(s) · KES ${fmt(due)} owed</span></summary><div class="table-wrap"><table><thead><tr><th>Admission</th><th>Learner</th><th>Fee item</th><th>Paid</th><th>Balance</th><th>Due</th>${isFinance?'<th>Action</th>':''}</tr></thead><tbody>${group.rows.map(x=>`<tr><td>${esc(x.admission_no||'')}</td><td>${esc([x.first_name,x.middle_name,x.last_name].filter(Boolean).join(' '))}</td><td>${esc(x.description||'Fee item')}</td><td>${fmt(x.amount_paid)}</td><td><b>${fmt(x.balance)}</b></td><td>${esc(x.due_on||'—')}</td>${isFinance?`<td>${Number(x.amount_paid)<=0.009&&Number(x.item_credits)<=0.009&&Number(x.item_debits)<=0.009?`<button type="button" class="btn danger sfVoidCharge" data-charge-id="${x.id}">VOID</button>`:'Payment or credit applied'}</td>`:''}</tr>`).join('')}</tbody></table></div></details>`;}).join('')||'<div class="notice">No outstanding learner charges.</div>';
    $('sfLearnerBalances').innerHTML=groupByClass(d.balances||[]).map(group=>{const owed=group.rows.reduce((total,x)=>total+Math.max(0,Number(x.balance)||0),0);return `<details class="record-class-group"><summary>${esc(group.label)}<span>${group.rows.length} account(s) · KES ${fmt(owed)} owed</span></summary><div class="table-wrap"><table><thead><tr><th>Admission</th><th>Learner</th><th>Charges / debits</th><th>Payments</th><th>Approved credits</th><th>Balance / credit</th><th>Statement</th></tr></thead><tbody>${group.rows.map(x=>`<tr><td>${esc(x.admission_no||'')}</td><td>${esc([x.first_name,x.middle_name,x.last_name].filter(Boolean).join(' '))}</td><td>KES ${fmt(x.total_charged)}</td><td>KES ${fmt(x.total_paid)}</td><td>KES ${fmt(x.total_credits)}</td><td><b>${Number(x.balance)<0?'Credit: ':Number(x.balance)>0?'Owed: ':''}KES ${fmt(Math.abs(Number(x.balance)||0))}</b></td><td><button type="button" class="btn secondary sfPrintStatement" data-learner-id="${x.learner_id}">PRINT STATEMENT</button></td></tr>`).join('')}</tbody></table></div></details>`;}).join('')||'<div class="notice">No active learner accounts.</div>';
    const paymentGroups=new Map();(d.payments||[]).forEach(payment=>{const key=payment.class_id||'unassigned';if(!paymentGroups.has(key))paymentGroups.set(key,{label:payment.class_name?`${payment.class_name}${payment.stream?' · '+payment.stream:''}`:'Other / unassigned',rows:[]});paymentGroups.get(key).rows.push(payment);});
    $('sfPayments').innerHTML=[...paymentGroups.values()].map(group=>{const collected=group.rows.filter(x=>!x.reversed).reduce((total,x)=>total+Number(x.amount||0),0);return `<details class="record-class-group"><summary>${esc(group.label)}<span>${group.rows.length} record(s) · KES ${fmt(collected)} received</span></summary><div class="table-wrap"><table><thead><tr><th>Receipt / credit note</th><th>Date</th><th>Admission</th><th>Learner</th><th>Method</th><th>Reference</th><th>Amount</th><th>Status / action</th></tr></thead><tbody>${group.rows.map(x=>`<tr><td><b>${esc(x.receipt_no)}</b>${x.reversed?`<br><small>${esc(x.credit_note_no||'')}</small>`:''}</td><td>${esc(String(x.payment_date||'').slice(0,10))}</td><td>${esc(x.admission_no||'')}</td><td>${esc([x.first_name,x.middle_name,x.last_name].filter(Boolean).join(' '))}</td><td>${esc(x.payment_method)}</td><td>${esc(x.reference||'—')}</td><td>${esc(x.currency)} ${fmt(x.amount)}</td><td>${x.reversed?`<b>Reversed</b><br><small>${esc(x.reversal_reason||'')}</small><br><button type="button" class="btn secondary sfPrintReceipt" data-payment-id="${x.id}">PRINT ORIGINAL RECEIPT</button>`:`Active<br><button type="button" class="btn secondary sfPrintReceipt" data-payment-id="${x.id}">PRINT RECEIPT</button>${isAdmin||isBursar?` <button type="button" class="btn danger sfReversePayment" data-payment-id="${x.id}">ISSUE CREDIT NOTE</button>`:''}`}</td></tr>`).join('')}</tbody></table></div></details>`;}).join('')||'<div class="notice">No payments recorded yet.</div>';
+   [...paymentGroups.values()].forEach((group,index)=>{
+    const table=$('sfPayments').querySelectorAll('details')[index]?.querySelector('table');
+    const header=table?.tHead?.rows[0];
+    if(!table||!header)return;
+    const heading=document.createElement('th');heading.textContent='Applied to';
+    header.insertBefore(heading,header.lastElementChild);
+    group.rows.forEach((payment,rowIndex)=>{
+     const row=table.tBodies[0]?.rows[rowIndex];
+     if(!row)return;
+     const cell=document.createElement('td'),allocations=Array.isArray(payment.allocations)?payment.allocations:[];
+     const allocated=allocations.reduce((sum,item)=>sum+Number(item.amount||0),0);
+     const details=allocations.map(item=>`${esc(item.fee_category||'Other')} · ${esc(item.description||'Fee item')}: KES ${fmt(item.amount)}`);
+     const credit=Math.max(0,Number(payment.amount||0)-allocated);
+     if(credit>0.009)details.push(`On-account credit: KES ${fmt(credit)}`);
+     cell.innerHTML=details.join('<br>')||`On-account credit: KES ${fmt(payment.amount)}`;
+     row.insertBefore(cell,row.lastElementChild);
+    });
+   });
    if(isBursar){
     (d.structures||[]).forEach(x=>{const row=[...$('sfStructures').querySelectorAll('tbody tr')].find(r=>r.querySelector('[data-structure-id]')?.dataset.structureId===String(x.id));const cell=row?.lastElementChild?.firstElementChild;if(!cell)return;const action=document.createElement('button');action.type='button';action.className='btn secondary '+(x.is_active?'sfEditStructure':'sfRestoreStructure');action.dataset.structureId=x.id;action.textContent=x.is_active?'EDIT':'RESTORE';cell.append(action);const remove=document.createElement('button');remove.type='button';remove.className='btn danger sfRemoveStructure';remove.dataset.structureId=x.id;remove.textContent='REMOVE';cell.append(remove);});
    }
@@ -2660,6 +2685,7 @@ async function renderSchoolFinanceModule(){
  };
  structureForm.elements.namedItem('academic_year_id').addEventListener('change',async e=>{try{await loadTermsInto(e.target.value,structureForm.elements.namedItem('term_id'),'All terms');}catch(error){$('sfStructureMsg').textContent=error.message;}});
  const paymentYear=$('sfPaymentForm')?.elements.namedItem('academic_year_id');
+ $('sfPaymentAllocationMode').value='MANUAL';
  paymentYear?.addEventListener('change',async e=>{try{await loadTermsInto(e.target.value,$('sfPaymentForm').elements.namedItem('term_id'));}catch(error){$('sfPaymentMsg').textContent=error.message;}});
  const clearStructureEdit=()=>{structureForm.reset();structureId.value='';structureForm.elements.namedItem('academic_year_id').disabled=false;structureForm.elements.namedItem('term_id').disabled=false;structureForm.elements.namedItem('term_id').innerHTML='<option value="">All terms</option>';structureForm.elements.namedItem('class_id').disabled=false;$('sfAddFeeItem').hidden=false;setScheduleItems([{}]);structureSave.textContent='SAVE FEE SCHEDULE';structureCancel.hidden=true;};
  structureCancel.onclick=clearStructureEdit;
@@ -2692,6 +2718,20 @@ async function renderSchoolFinanceModule(){
   finally{structureSave.disabled=false;}
  });
  $('sfStructures').addEventListener('click',async e=>{
+  const removeSchedule=e.target.closest('.sfRemoveSchedule');
+  if(removeSchedule){
+   const schedule=feeStructureSchedules.get(String(removeSchedule.dataset.structureId));
+   if(!schedule)return;
+   if(!confirm('Remove this fee schedule? Unused items will be deleted; items with learner charges will be archived so statements and payment history remain intact.'))return;
+   setBusy(removeSchedule,true,'Removing…');
+   try{
+    const result=await api(`/api/finance/${sid}/structures/schedule`,{method:'DELETE',body:{structure_ids:schedule.items.map(item=>item.id)}});
+    $('sfStructureMsg').textContent=`Schedule removed: ${result.deleted} unused item(s) deleted; ${result.archived} item(s) archived to preserve learner records.`;
+    await reload();
+   }catch(error){$('sfStructureMsg').textContent=error.message;}
+   finally{if(removeSchedule.isConnected)setBusy(removeSchedule,false);}
+   return;
+  }
   const button=e.target.closest('button[data-structure-id]');if(!button)return;
   const id=button.dataset.structureId,structure=(window.__zelimuFeeStructures||[]).find(x=>String(x.id)===String(id));if(!structure)return;
   if(button.classList.contains('sfPrintStructure')){openProtectedPdf(`/api/school-documents/${encodeURIComponent(sid)}/fee-structures/${encodeURIComponent(id)}/pdf`).catch(error=>alert(error.message));return;}
@@ -2732,6 +2772,7 @@ async function renderSchoolFinanceModule(){
  $('sfDiscountLearner')?.addEventListener('change',async()=>{const select=$('sfDiscountItem'),learnerId=$('sfDiscountLearner').value;select.disabled=true;select.innerHTML='<option value="">Loading fee items…</option>';try{const items=await loadFeeItems(learnerId);select.innerHTML='<option value="">Select fee item</option>'+items.map(item=>`<option value="${item.id}" data-balance="${Number(item.balance)}">${esc(item.fee_category||'Other')} · ${esc(item.description||'Fee item')} · KES ${fmt(item.balance)}</option>`).join('');select.disabled=!items.length;}catch(error){select.innerHTML=`<option value="">${esc(error.message)}</option>`;}});
  $('sfDiscountItem')?.addEventListener('change',()=>{const option=$('sfDiscountItem').selectedOptions[0],amount=$('sfDiscountAmount');amount.max=option?.dataset.balance||'';});
  $('sfPaymentClass').addEventListener('change',loadPaymentLearners);
+ $('sfPaymentForm').addEventListener('reset',()=>queueMicrotask(()=>{$('sfPaymentAllocationMode').value='MANUAL';}));
  $('sfPaymentClass').addEventListener('change',loadPaymentLearners);
  $('sfPaymentForm').addEventListener('submit',async e=>{e.preventDefault();const msg=$('sfPaymentMsg'),button=e.submitter||e.currentTarget.querySelector('button[type="submit"]');if(button?.disabled)return;msg.textContent='Recording payment and preparing parent receipt…';setBusy(button,true,'Recording…');try{const b=Object.fromEntries(new FormData(e.target)),classId=$('sfPaymentClass').value;if(b.allocation_mode==='MANUAL')b.allocations=[...e.currentTarget.querySelectorAll('.sfItemAllocation')].filter(input=>!input.disabled&&Number(input.value)>0&&input.closest('tr')?.querySelector('.sfItemSelect')?.checked).map(input=>({charge_id:input.dataset.chargeId,amount:Number(input.value)}));const r=await api(`/api/finance/${sid}/payments`,{method:'POST',body:b}),n=r.notifications||{};msg.textContent=`Receipt ${r.payment.receipt_no} saved. Allocated: KES ${fmt(r.allocated)}; unallocated credit: KES ${fmt(r.unallocated)}. Parent receipt/statement SMS: ${n.sent||0} sent, ${n.queued||0} queued, ${n.failed||0} failed${n.skipped?'; no linked guardian with SMS consent and a phone number':''}${n.error?`; ${n.error}`:''}.`;e.target.reset();$('sfPaymentClass').value=classId;loadPaymentLearners();e.target.payment_date.value=new Date().toISOString().slice(0,10);await reload();}catch(x){msg.textContent=x.message;}finally{setBusy(button,false);}});
  $('sfDiscountForm')?.addEventListener('submit',async e=>{e.preventDefault();const form=e.currentTarget,button=e.submitter,msg=$('sfDiscountMsg');setBusy(button,true,'Applying…');msg.textContent='Recording fee-item credit…';try{const body=Object.fromEntries(new FormData(form));body.learner_id=$('sfDiscountLearner').value;body.direction='CREDIT';await api(`/api/finance/${sid}/adjustments`,{method:'POST',body});msg.textContent='Fee-item credit recorded in the learner statement.';const classId=$('sfDiscountClass').value;form.reset();$('sfDiscountClass').value=classId;loadDiscountLearners();await reload();}catch(error){msg.textContent=error.message;}finally{setBusy(button,false);}});

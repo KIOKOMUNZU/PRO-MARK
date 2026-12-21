@@ -154,6 +154,12 @@ test('fee schedules connect table entry, whole-schedule assignment, item payment
   assert.match(financeRoutes,/router\.post\('\/:schoolId\/structures\/assign-schedule',schoolBoundary,roles\(\.\.\.FINANCE_ACCESS\)/);
   assert.match(dashboardLogic,/class="sf-allocation-table"/);
   assert.match(dashboardLogic,/class="sfItemSelect"/);
+  assert.match(dashboardLogic,/feeStructureSchedules=new Map\(\)/);
+  assert.match(dashboardLogic,/sfRemoveSchedule/);
+  assert.match(financeRoutes,/router\.delete\('\/:schoolId\/structures\/schedule',schoolBoundary,roles\(\.\.\.FINANCE_ACCESS\)/);
+  assert.match(dashboardLogic,/sfPaymentAllocationMode'\)\.value='MANUAL'/);
+  assert.match(financeRoutes,/json_agg\(json_build_object\('description',ch\.description,'fee_category',fs\.fee_category,'amount',a\.amount\)/);
+  assert.match(dashboardLogic,/heading\.textContent='Applied to'/);
   assert.match(dashboardLogic,/PRINT FULL SCHEDULE/);
 });
 
