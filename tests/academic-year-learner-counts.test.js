@@ -6,6 +6,7 @@ const path=require('node:path');
 const db=require('../backend/db');
 const schoolRouter=require('../backend/routes/school');
 const peopleRouter=require('../backend/routes/people');
+const operationsRouter=require('../backend/routes/operations');
 
 const routeHandler=(router,routePath,method)=>{
  const route=router.stack.find(layer=>layer.route?.path===routePath&&layer.route.methods[method]);
@@ -70,10 +71,33 @@ test('learner directory resolves class membership from the selected year',async(
  }finally{db.query=previous;}
 });
 
+test('Command Centre learner KPI counts enrollments in the selected year',async()=>{
+ const previous=db.query,queries=[];
+ db.query=async(sql,args=[])=>{
+  queries.push({sql,args});
+  if(sql.includes('SELECT id FROM academic_years'))return {rows:[{id:'year-1'}]};
+  if(sql.includes('FROM learner_enrollments e'))return {rows:[{n:5,enrollment_records:5}]};
+  return {rows:[{}]};
+ };
+ try{
+  const res=response();
+  await routeHandler(operationsRouter,'/:schoolId/overview','get')({
+   params:{schoolId:'school-1'},query:{academic_year_id:'year-1'},user:{role:'ADMIN'}
+  },res);
+  const countQuery=queries.find(query=>query.sql.includes('FROM learner_enrollments e'));
+  assert.equal(res.data.learners,5);
+  assert.equal(res.data.learner_enrollment_records,5);
+  assert.deepEqual(countQuery.args,['school-1','year-1']);
+  assert.match(countQuery.sql,/upper\(COALESCE\(e\.status,'ACTIVE'\)\) IN \('ACTIVE','COMPLETED'\)/);
+ }finally{db.query=previous;}
+});
+
 test('changing the portal year refreshes year-specific learner counts and rosters',()=>{
  const dashboard=fs.readFileSync(path.join(__dirname,'..','public','js','dashboard','02-dashboard.js'),'utf8');
+ const commandCentre=fs.readFileSync(path.join(__dirname,'..','public','js','zelimu-approved-dashboard.js'),'utf8');
  assert.match(dashboard,/await refreshAcademicYearRoster\(yearId\)/);
  assert.match(dashboard,/api\(`\/api\/school\/\$\{sid\}\/overview\$\{query\}`\)/);
  assert.match(dashboard,/api\(`\/api\/people\/\$\{sid\}\/classes\$\{query\}`\)/);
  assert.match(dashboard,/api\(`\/api\/people\/\$\{sid\}\/learners\$\{query\}`\)/);
+ assert.match(commandCentre,/No learner enrollment records for '\+yearLabel/);
 });

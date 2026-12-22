@@ -586,6 +586,13 @@ function make(){
     $('z7Learners').textContent=number(overview.learners).toLocaleString('en-KE');
     $('z7Staff').textContent=number(overview.teachers).toLocaleString('en-KE');
     $('z7Assessments').textContent=number(overview.assessments?.total).toLocaleString('en-KE');
+    const learnerNote=$('z7Learners')?.parentElement?.querySelector('.z7-kpi-note');
+    const learnerTotal=number(overview.learners),enrollmentRecords=number(overview.learner_enrollment_records);
+    const yearLabel=$('z7YearSelect')?.selectedOptions?.[0]?.textContent?.trim()||'the selected year';
+    if(learnerNote)learnerNote.textContent=!year?'Enrolled learners'
+     :learnerTotal?'Enrolled learners · '+yearLabel
+     :enrollmentRecords?'No active learner enrollments for '+yearLabel+'.'
+     :'No learner enrollment records for '+yearLabel+'. Enroll or promote learners into this year.';
    }else{
     for(const id of ['z7Learners','z7Staff','z7Assessments'])$(id).textContent='—';
    }

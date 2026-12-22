@@ -8,6 +8,18 @@ const ADMIN=['PLATFORM_OWNER','SCHOOL_ADMIN','ADMIN','HEADTEACHER','DEPUTY_HEADT
 router.get('/:schoolId/overview',schoolBoundary,async(req,res)=>{
   try{
     const sid=req.params.schoolId,y=req.query.academic_year_id||null,t=req.query.term_id||null;
+    if(y)await assertBelongs('academic_years',y,sid);
+    const learnerCount=y
+      ?db.query(`SELECT
+        (count(DISTINCT e.learner_id) FILTER (
+          WHERE upper(COALESCE(e.status,'ACTIVE')) IN ('ACTIVE','COMPLETED')
+            AND COALESCE(l.is_active,true)=true
+        ))::int n,
+        count(DISTINCT e.learner_id)::int enrollment_records
+        FROM learner_enrollments e
+        JOIN learners l ON l.id=e.learner_id AND l.school_id=e.school_id
+        WHERE e.school_id=$1 AND e.academic_year_id=$2`,[sid,y])
+      :db.query(`SELECT count(*)::int n,NULL::int enrollment_records FROM learners WHERE school_id=$1 AND is_active`,[sid]);
     const [attendance,discipline,inventory,timetable,audit,parents,comms,assess,marks,learners,teachers]=await Promise.all([
       db.query(`SELECT count(*)::int total,count(*) FILTER(WHERE status='PRESENT')::int present,count(*) FILTER(WHERE status='ABSENT')::int absent,count(*) FILTER(WHERE status='LATE')::int late FROM attendance_records WHERE school_id=$1 AND ($2::uuid IS NULL OR academic_year_id=$2) AND ($3::uuid IS NULL OR term_id=$3)`,[sid,y,t]),
       db.query(`SELECT count(*)::int total,count(*) FILTER(WHERE status='OPEN')::int open,count(*) FILTER(WHERE severity IN ('HIGH','CRITICAL'))::int serious FROM discipline_cases WHERE school_id=$1`,[sid]),
@@ -18,10 +30,10 @@ router.get('/:schoolId/overview',schoolBoundary,async(req,res)=>{
       db.query(`SELECT count(*)::int total,count(*) FILTER(WHERE status='SENT')::int sent,count(*) FILTER(WHERE status='FAILED')::int failed FROM communication_messages WHERE school_id=$1`,[sid]),
       db.query(`SELECT count(*)::int total,count(*) FILTER(WHERE status='OPEN')::int open FROM assessments WHERE school_id=$1 AND ($2::uuid IS NULL OR academic_year_id=$2) AND ($3::uuid IS NULL OR term_id=$3)`,[sid,y,t]),
       db.query(`SELECT count(*)::int entries FROM marks WHERE school_id=$1 AND ($2::uuid IS NULL OR academic_year_id=$2) AND ($3::uuid IS NULL OR term_id=$3) AND mark IS NOT NULL`,[sid,y,t]),
-      db.query(`SELECT count(*)::int n FROM learners WHERE school_id=$1 AND is_active`,[sid]),
+      learnerCount,
       db.query(`SELECT count(*)::int n FROM teachers WHERE school_id=$1 AND is_active`,[sid])
     ]);
-    res.json({attendance:attendance.rows[0],discipline:discipline.rows[0],inventory:inventory.rows[0],timetable:timetable.rows[0],audit:audit.rows[0],parents:parents.rows[0],communications:comms.rows[0],assessments:assess.rows[0],marks:marks.rows[0],learners:learners.rows[0].n,teachers:teachers.rows[0].n});
+    res.json({attendance:attendance.rows[0],discipline:discipline.rows[0],inventory:inventory.rows[0],timetable:timetable.rows[0],audit:audit.rows[0],parents:parents.rows[0],communications:comms.rows[0],assessments:assess.rows[0],marks:marks.rows[0],learners:learners.rows[0].n,learner_enrollment_records:learners.rows[0].enrollment_records,teachers:teachers.rows[0].n});
   }catch(e){res.status(e.status||500).json({error:e.message});}
 });
 
