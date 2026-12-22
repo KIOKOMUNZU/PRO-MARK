@@ -15,16 +15,6 @@
       button.classList.remove('danger');
       button.classList.add('secondary');
     });
-    const breakdown=document.getElementById('termExamBreakdownPanel');
-    if(breakdown&&!breakdown.dataset.auditWrapped){
-      breakdown.dataset.auditWrapped='true';
-      breakdown.style.display='block';
-      const details=document.createElement('details');
-      details.className='card-subsection report-assessment-audit';
-      details.innerHTML='<summary>Assessment audit / optional exam breakdown</summary>';
-      breakdown.parentNode.insertBefore(details,breakdown);
-      details.appendChild(breakdown);
-    }
   }
   async function renderClosedClasses(){
     if(document.getElementById('closedClassesManaged')?.dataset.loaded==='true')return;

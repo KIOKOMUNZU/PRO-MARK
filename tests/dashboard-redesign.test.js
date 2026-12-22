@@ -136,7 +136,7 @@ test('dashboard loading feedback and mobile navigation remain accessible',()=>{
 
 test('class lifecycle observer does not rewrite its own watched DOM repeatedly',()=>{
   assert.match(dashboardLifecycle,/if\(button\.textContent!=='Close \/ Archive'\)button\.textContent='Close \/ Archive'/);
-  assert.match(dashboard,/16-dashboard\.js\?v=class-lifecycle2/);
+  assert.match(dashboard,/16-dashboard\.js\?v=report-panels-trim1/);
 });
 
 test('dashboard API requests time out instead of holding startup indefinitely',()=>{
@@ -146,7 +146,7 @@ test('dashboard API requests time out instead of holding startup indefinitely',(
   assert.match(approvedDashboard,/signal:AbortSignal\.timeout\(20000\)/);
   assert.match(approvedDashboard,/finally\{[\s\S]*setDashboardBusy\(false\)[\s\S]*loading=false/);
   assert.match(dashboard,/zelimu-approved-dashboard\.js\?v=20261222-period-pipeline2/);
-  assert.match(dashboard,/02-dashboard\.js\?v=20261222-year-period-responsive1/);
+  assert.match(dashboard,/02-dashboard\.js\?v=20261222-report-card-lean-ui1/);
 });
 
 test('year changes refresh promptly and ignore stale term requests',()=>{
@@ -169,28 +169,33 @@ test('global academic-period changes synchronize Report Cards without re-emittin
 test('Report Cards use the requested filter order and phone-sized controls',()=>{
   const filters=dashboard.match(/<div class="grid report-card-filters">([\s\S]*?)<\/div>/)?.[1]||'';
   const order=[...filters.matchAll(/id="(reportYear|reportTerm|reportClass|reportLearner)"/g)].map(match=>match[1]);
+  const reportSection=dashboard.slice(dashboard.indexOf('<section id="reports"'),dashboard.indexOf('</section>',dashboard.indexOf('<section id="reports"')));
   assert.deepEqual(order,['reportYear','reportTerm','reportClass','reportLearner']);
-  assert.match(dashboard,/\/css\/app\.css\?v=20261222-report-cards-mobile1/);
+  assert.match(dashboard,/\/css\/app\.css\?v=20261222-report-card-lean-ui1/);
   assert.match(appStyles,/#reports \.report-card-filters select\{width:100%;min-width:0;min-height:46px\}/);
   assert.match(appStyles,/@media\(max-width:700px\)[\s\S]*#reports \.report-card-actions>button\{width:100%;min-height:48px/);
+  assert.match(reportSection,/id="reportInfo" class="notice" role="status" aria-live="polite"><\/div>/);
+  assert.doesNotMatch(reportSection,/designation|pathway|classReportRows|termExamBreakdown|reportPreview|termReportPreview/i);
+  assert.doesNotMatch(dashboard,/\/report-pathway-guidance\.js/);
 });
 
-test('report operations use the current selector context and keep historical class-teacher context',()=>{
+test('Report Cards retain PDF actions and historical class-teacher context without supplemental panels',()=>{
+  assert.match(dashboardLogic,/async function loadReportLearners\(\)/);
+  assert.match(dashboardLogic,/safeOn\('reportClass','change',loadReportLearners\)/);
+  assert.match(dashboardLogic,/reportPath\('class',classId,yearId,termId,'learners'\)/);
   assert.match(dashboardLogic,/reportPath\('term',context\.learnerId,context\.yearId,context\.termId,'pdf'\)/);
   assert.match(dashboardLogic,/reportPath\('year',context\.learnerId,context\.yearId,'pdf'\)/);
   assert.match(dashboardLogic,/reportPath\('class',classId,yearId,termId,'pdf'\)/);
-  assert.match(dashboardLogic,/reportPath\('designation',c\.learner_id,c\.academic_year_id,c\.term_id\)/);
-  assert.match(dashboardLogic,/api\(reportPath\('designation'\),\{method:'PUT',body:\{\.\.\.c,/);
-  assert.match(dashboardLogic,/reportPath\('term',l,y,t\)/);
   assert.match(dashboardLogic,/safeOn\('termReport','click'/);
   assert.match(dashboardLogic,/safeOn\('annualReport','click'/);
   assert.match(dashboardLogic,/safeOn\('classReport','click',downloadClassReportPdf\)/);
-  assert.match(dashboardLogic,/safeOn\('termReportPreview','click'/);
-  assert.match(dashboardLogic,/safeOn\('loadTermExamBreakdown','click',loadTermExamBreakdown\)/);
+  assert.match(dashboardLogic,/safeOn\('classReportPrint','click',openClassReportPdf\)/);
+  assert.doesNotMatch(dashboardLogic,/reportPath\('designation'|loadReportDesignation|saveReportDesignation|loadTermExamBreakdown|reportPreview|classReportRows/);
   const historical=dashboardLogic.slice(dashboardLogic.indexOf("if(b.classList.contains('class-teacher-report'))"),dashboardLogic.indexOf("if(b.classList.contains('class-teacher-promote'))"));
   assert.match(historical,/terms\(y,\$\('reportTerm'\)\)/);
   assert.match(historical,/state\.classTeacherAssignments\|\|\[\]/);
   assert.match(historical,/reportClass\.add\(new Option/);
+  assert.match(historical,/loadReportLearners\(\)/);
   assert.doesNotMatch(historical,/dispatchEvent/);
 });
 
