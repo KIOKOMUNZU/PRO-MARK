@@ -2,6 +2,7 @@ const express=require('express');
 const crypto=require('crypto');
 const db=require('../db');
 const {authenticate,roles,schoolBoundary}=require('../middleware/auth');
+const {assertBelongs}=require('../services/tenant');
 const {allocateAvailablePayments,money,autoPaymentReference}=require('../services/school-finance-ledger');
 const {validateExpenseInput,assertTransition}=require('../services/school-finance-expenses');
 const {deliverSms}=require('./communications');
@@ -42,7 +43,9 @@ function normalizePaymentAllocations(value,amount){
 
 router.get('/:schoolId/dashboard-overview',schoolBoundary,roles(...FINANCE_READ),async(req,res)=>{
  try{
-  const sid=req.params.schoolId;
+  const sid=req.params.schoolId,y=req.query.academic_year_id||null,t=req.query.term_id||null;
+  if(y)await assertBelongs('academic_years',y,sid);
+  if(t)await assertBelongs('terms',t,sid);
   const [summary,payments]=await Promise.all([
    db.query(`SELECT COALESCE(charged.total,0) charged,COALESCE(received.total,0) collected,
       COALESCE(received.collected_today,0) collected_today,COALESCE(received.collected_this_month,0) collected_this_month,
@@ -50,14 +53,18 @@ router.get('/:schoolId/dashboard-overview',schoolBoundary,roles(...FINANCE_READ)
       GREATEST(COALESCE(charged.total,0)-COALESCE(received.ledger_credits,0),0) outstanding,
       GREATEST(COALESCE(received.ledger_credits,0)-COALESCE(charged.total,0),0) prepaid_credit,
       overdue.count overdue_charges
-    FROM (SELECT COALESCE((SELECT sum(amount) FROM school_fee_charges WHERE school_id=$1 AND voided_at IS NULL),0)
-        +COALESCE((SELECT sum(amount) FROM school_finance_adjustments WHERE school_id=$1 AND status='APPROVED' AND direction='DEBIT'),0) total) charged
+    FROM (SELECT COALESCE((SELECT sum(amount) FROM school_fee_charges WHERE school_id=$1 AND voided_at IS NULL
+        AND ($2::uuid IS NULL OR academic_year_id=$2) AND ($3::uuid IS NULL OR term_id=$3)),0)
+        +COALESCE((SELECT sum(amount) FROM school_finance_adjustments WHERE school_id=$1 AND status='APPROVED' AND direction='DEBIT'
+        AND ($2::uuid IS NULL OR academic_year_id=$2) AND ($3::uuid IS NULL OR term_id=$3)),0) total) charged
     CROSS JOIN (SELECT COALESCE(sum(p.amount),0) total,
         COALESCE(sum(p.amount),0)
-        +COALESCE((SELECT sum(amount) FROM school_finance_adjustments WHERE school_id=$1 AND status='APPROVED' AND direction='CREDIT'),0) ledger_credits,
+        +COALESCE((SELECT sum(amount) FROM school_finance_adjustments WHERE school_id=$1 AND status='APPROVED' AND direction='CREDIT'
+          AND ($2::uuid IS NULL OR academic_year_id=$2) AND ($3::uuid IS NULL OR term_id=$3)),0) ledger_credits,
         sum(p.amount) FILTER (WHERE p.payment_date=CURRENT_DATE) collected_today,
         sum(p.amount) FILTER (WHERE date_trunc('month',p.payment_date)=date_trunc('month',CURRENT_DATE)) collected_this_month
       FROM school_fee_payments p WHERE p.school_id=$1 AND p.status='CONFIRMED'
+        AND ($2::uuid IS NULL OR p.academic_year_id=$2) AND ($3::uuid IS NULL OR p.term_id=$3)
         AND NOT EXISTS(SELECT 1 FROM school_fee_payment_reversals r WHERE r.school_id=p.school_id AND r.payment_id=p.id)) received
     CROSS JOIN (SELECT count(*)::int count
       FROM school_fee_charges ch
@@ -69,9 +76,13 @@ router.get('/:schoolId/dashboard-overview',schoolBoundary,roles(...FINANCE_READ)
         WHERE a.school_id=$1
         GROUP BY a.charge_id
       ) paid ON paid.charge_id=ch.id
-      WHERE ch.school_id=$1 AND ch.voided_at IS NULL AND ch.due_on<CURRENT_DATE AND ch.amount>COALESCE(paid.allocated,0)) overdue`,[sid]),
+      WHERE ch.school_id=$1 AND ch.voided_at IS NULL
+        AND ($2::uuid IS NULL OR ch.academic_year_id=$2) AND ($3::uuid IS NULL OR ch.term_id=$3)
+        AND ch.due_on<CURRENT_DATE AND ch.amount>COALESCE(paid.allocated,0)) overdue`,[sid,y,t]),
    db.query(`SELECT amount,payment_date,status FROM school_fee_payments
-      WHERE school_id=$1 ORDER BY payment_date DESC,created_at DESC LIMIT 100`,[sid])
+      WHERE school_id=$1
+        AND ($2::uuid IS NULL OR academic_year_id=$2) AND ($3::uuid IS NULL OR term_id=$3)
+      ORDER BY payment_date DESC,created_at DESC LIMIT 100`,[sid,y,t])
   ]);
   res.json({summary:summary.rows[0],payments:payments.rows});
  }catch(e){console.error('School finance dashboard overview failed:',e);res.status(500).json({error:'Unable to load school finance summary.'});}

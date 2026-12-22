@@ -136,14 +136,14 @@ test('dashboard API requests time out instead of holding startup indefinitely',(
   assert.match(dashboardLogic,/Request timed out after 20 seconds:/);
   assert.match(approvedDashboard,/signal:AbortSignal\.timeout\(20000\)/);
   assert.match(approvedDashboard,/finally\{[\s\S]*setDashboardBusy\(false\)[\s\S]*loading=false/);
-  assert.match(dashboard,/zelimu-approved-dashboard\.js\?v=20261222-year-enrollment-kpi1/);
+  assert.match(dashboard,/zelimu-approved-dashboard\.js\?v=20261222-period-pipeline1/);
   assert.match(dashboard,/02-dashboard\.js\?v=20261222-year-roster-counts1/);
 });
 
 test('command-centre finance uses a compact role-protected summary endpoint',()=>{
   assert.match(financeRoutes,/router\.get\('\/:schoolId\/dashboard-overview',schoolBoundary,roles\(\.\.\.FINANCE_READ\)/);
   assert.match(financeRoutes,/res\.json\(\{summary:summary\.rows\[0\],payments:payments\.rows\}\)/);
-  assert.match(approvedDashboard,/loadOptional\(canFinance,`\/api\/finance\/\$\{sid\}\/dashboard-overview`\)/);
+  assert.match(approvedDashboard,/loadOptional\(canFinance,`\/api\/finance\/\$\{sid\}\/dashboard-overview\$\{periodQuery\}`\)/);
   assert.doesNotMatch(approvedDashboard,/loadOptional\(canFinance,`\/api\/finance\/\$\{sid\}\/overview`\)/);
 });
 

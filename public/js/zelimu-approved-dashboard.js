@@ -131,7 +131,8 @@ function make(){
  // INSTANT CACHE HYDRATION: Show last verified counts immediately
  try {
    const sid = user.school_id || new URLSearchParams(location.search).get('school_id') || 'default';
-   const cached = JSON.parse(localStorage.getItem('z7_cache_' + sid) || '{}');
+   const periodKey=[$('z7YearSelect')?.value||'',$('z7TermSelect')?.value||''].join(':');
+   const cached = JSON.parse(localStorage.getItem('z7_cache_' + sid + '_' + periodKey) || '{}');
    if (cached.learners && $('z7Learners')) $('z7Learners').textContent = cached.learners;
    if (cached.staff && $('z7Staff')) $('z7Staff').textContent = cached.staff;
    if (cached.assessments && $('z7Assessments')) $('z7Assessments').textContent = cached.assessments;
@@ -140,19 +141,12 @@ function make(){
    if (cached.tasks && $('z7Tasks')) $('z7Tasks').textContent = cached.tasks;
  } catch(e) {}
  function sync(){
-  for(const [from,to] of [['learnerCount','z7Learners'],['teacherCount','z7Staff']]){
-   const value=$(from)?.textContent?.trim();
-   if(value&&value!=='—'&&$(to)&&$(to).textContent!==value)$(to).textContent=value;
-  }
   const s=user.school_name||getSchool();if($('z7School'))$('z7School').textContent=s;
   if($('z7Subtitle'))$('z7Subtitle').textContent='Live school operations • '+s;
   const year=$('anYear')?.selectedOptions?.[0]?.textContent?.trim()||$('markYear')?.selectedOptions?.[0]?.textContent?.trim();
   const term=$('anTerm')?.selectedOptions?.[0]?.textContent?.trim()||$('markTerm')?.selectedOptions?.[0]?.textContent?.trim();
   if(year&&$('z7Year'))$('z7Year').textContent=year;
   if(term&&$('z7Term'))$('z7Term').textContent=term;
- }
- for(const id of ['learnerCount','teacherCount','schoolTitle']){
-  const node=$(id);if(node)new MutationObserver(sync).observe(node,{childList:true,characterData:true,subtree:true});
  }
  sync();window.addEventListener('load',sync,{once:true});
  function renderCalendar(tab){
@@ -562,8 +556,8 @@ function make(){
     request(`/api/operations/${sid}/overview${periodQuery}`),
     attendanceRequest,
     loadOptional(leadership&&roles!=='PLATFORM_OWNER'&&year&&term,`/api/communications/${sid}/analytics${periodQuery}`),
-    loadOptional(canFinance,`/api/finance/${sid}/dashboard-overview`),
-    loadOptional(admin,`/api/people/${sid}/admission-applications`),
+    loadOptional(canFinance,`/api/finance/${sid}/dashboard-overview${periodQuery}`),
+    loadOptional(admin,`/api/people/${sid}/admission-applications${periodQuery}`),
     loadOptional(leadership&&roles!=='PLATFORM_OWNER',`/api/extended/${sid}/hr_leave`),
     Promise.resolve(null),
     loadOptional(canAudit,`/api/operations/${sid}/audit`),
@@ -615,7 +609,8 @@ function make(){
    $('z7Tasks').textContent=tasks.toLocaleString('en-KE');
    try {
      const sid = schoolId || 'default';
-     localStorage.setItem('z7_cache_' + sid, JSON.stringify({
+     const periodKey=[year,term].join(':');
+     localStorage.setItem('z7_cache_' + sid + '_' + periodKey, JSON.stringify({
        learners: $('z7Learners')?.textContent,
        staff: $('z7Staff')?.textContent,
        assessments: $('z7Assessments')?.textContent,

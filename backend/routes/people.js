@@ -949,7 +949,14 @@ router.post('/:schoolId/learners/:learnerId/remove-from-class',schoolBoundary,ro
 // Admissions Phase 2: applications are separate from learner records until confirmation.
 const admissionRoles=roles('SCHOOL_ADMIN','ADMIN');
 router.get('/:schoolId/admission-applications',schoolBoundary,admissionRoles,async(req,res)=>{
- try{const q=await db.query(`SELECT id,status,payload->>'first_name' first_name,payload->>'last_name' last_name,payload->>'admission_no' admission_no,learner_id,review_note,created_at,updated_at FROM learner_admission_applications WHERE school_id=$1 ORDER BY updated_at DESC LIMIT 300`,[req.params.schoolId]);res.json(q.rows);}catch(e){res.status(500).json({error:e.message});}
+ try{
+  const sid=req.params.schoolId,y=String(req.query.academic_year_id||'');
+  if(y)await assertBelongs('academic_years',y,sid);
+  const q=await db.query(`SELECT id,status,payload->>'first_name' first_name,payload->>'last_name' last_name,payload->>'admission_no' admission_no,payload->>'academic_year_id' academic_year_id,learner_id,review_note,created_at,updated_at
+   FROM learner_admission_applications
+   WHERE school_id=$1 AND ($2::text='' OR payload->>'academic_year_id'=$2)
+   ORDER BY updated_at DESC LIMIT 300`,[sid,y]);res.json(q.rows);
+ }catch(e){res.status(500).json({error:e.message});}
 });
 router.get('/:schoolId/admission-applications/:id',schoolBoundary,admissionRoles,async(req,res)=>{
  try{const q=await db.query(`SELECT * FROM learner_admission_applications WHERE id=$1 AND school_id=$2`,[req.params.id,req.params.schoolId]);if(!q.rows[0])return res.status(404).json({error:'Application not found'});res.json(q.rows[0]);}catch(e){res.status(500).json({error:e.message});}
