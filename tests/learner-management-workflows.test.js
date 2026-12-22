@@ -77,6 +77,52 @@ test('partial learner edits update only submitted fields and do not rewrite enro
  }finally{db.pool.connect=previous;}
 });
 
+test('selecting a year enrolls a learner in the same class without requiring a movement reason',async()=>{
+ const previousPool=db.pool.connect,previousQuery=db.query,statements=[];
+ db.query=async(sql,args=[])=>({rows:[{id:args[0]}]});
+ db.pool.connect=async()=>({release(){},async query(sql,args=[]){
+  statements.push({sql,args});
+  if(sql.includes('SELECT l.* FROM learners'))return {rows:[{id:'learner-1',school_id:'school-1',class_id:'class-1'}]};
+  if(sql.includes('SELECT id FROM academic_years'))return {rows:[{id:'year-2'}]};
+  if(sql.includes('SELECT id,is_active FROM classes'))return {rows:[{id:'class-1',is_active:true}]};
+  return {rows:[],rowCount:1};
+ }});
+ try{
+  const res=response();
+  await routeHandler('/:schoolId/learners/:learnerId','patch')({
+   params:{schoolId:'school-1',learnerId:'learner-1'},
+   body:{academic_year_id:'year-2',class_id:'class-1'},
+   user:{role:'ADMIN',user_id:'admin-1'}
+  },res);
+  assert.equal(res.statusCode,200);
+  assert.ok(statements.some(x=>x.sql.includes('INSERT INTO learner_enrollments')&&x.args.includes('year-2')));
+  assert.ok(!statements.some(x=>x.sql.includes('INSERT INTO learner_movement_events')));
+ }finally{db.pool.connect=previousPool;db.query=previousQuery;}
+});
+
+test('changing a learner class still requires a movement reason',async()=>{
+ const previousPool=db.pool.connect,previousQuery=db.query,statements=[];
+ db.query=async(sql,args=[])=>({rows:[{id:args[0]}]});
+ db.pool.connect=async()=>({release(){},async query(sql,args=[]){
+  statements.push({sql,args});
+  if(sql.includes('SELECT l.* FROM learners'))return {rows:[{id:'learner-1',school_id:'school-1',class_id:'class-1'}]};
+  if(sql.includes('SELECT id FROM academic_years'))return {rows:[{id:'year-2'}]};
+  if(sql.includes('SELECT id,is_active FROM classes'))return {rows:[{id:'class-2',is_active:true}]};
+  return {rows:[],rowCount:1};
+ }});
+ try{
+  const res=response();
+  await routeHandler('/:schoolId/learners/:learnerId','patch')({
+   params:{schoolId:'school-1',learnerId:'learner-1'},
+   body:{academic_year_id:'year-2',class_id:'class-2'},
+   user:{role:'ADMIN',user_id:'admin-1'}
+  },res);
+  assert.equal(res.statusCode,400);
+  assert.match(res.data.error,/movement reason/i);
+  assert.ok(!statements.some(x=>x.sql.includes('INSERT INTO learner_enrollments')));
+ }finally{db.pool.connect=previousPool;db.query=previousQuery;}
+});
+
 test('learner directory renders separate non-nested actions and keeps unassigned learners discoverable',()=>{
  const dashboard=fs.readFileSync(path.join(__dirname,'..','public','js','dashboard','02-dashboard.js'),'utf8');
  assert.match(dashboard,/value="__unassigned__">Unassigned \/ removed from class/);

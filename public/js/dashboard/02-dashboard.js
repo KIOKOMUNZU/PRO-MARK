@@ -29,6 +29,7 @@ const api=async(url,opt={})=>{
  return d;
 };
 function opts(el,arr,label,empty='Select…'){if(!el)return;el.innerHTML='';if(!el.multiple){const e=document.createElement('option');e.value='';e.textContent=empty;el.appendChild(e);}for(const x of arr){const o=document.createElement('option');o.value=x.id;o.textContent=label(x);el.appendChild(o);}}
+function academicYearQuery(yearId){return yearId?`?academic_year_id=${encodeURIComponent(yearId)}`:'';}
 async function terms(yearId,el,keepBlank=false,emptyLabel){if(!yearId){if(el)el.innerHTML=`<option value="">${emptyLabel||'Select term…'}</option>`;return [];}const previous=el?.value||'';const raw=await api(`/api/school/${sid}/terms/${yearId}`);const r=Array.isArray(raw)?raw:(Array.isArray(raw?.terms)?raw.terms:[]);state.terms[yearId]=r;if(el){opts(el,r,x=>x?.name||`Term ${x?.term_no||''}`,emptyLabel);if(previous&&r.some(x=>String(x.id)===String(previous)))el.value=previous;else if(r.length&&!keepBlank)el.value=r[0].id;} if(el?.id==='dateTerm')syncCalendarDates(r,el.value); return r;}
 function syncCalendarDates(rows,termId){const t=(rows||[]).find(x=>String(x.id)===String(termId));if(!t)return;if($('openingDate'))$('openingDate').value=t.opening_date||t.start_date||'';if($('closingDate'))$('closingDate').value=t.closing_date||t.end_date||'';if($('reopeningDate'))$('reopeningDate').value=t.reopening_date||'';}
 const state={schoolId:sid,years:[],terms:{},levels:[],classes:[],subjects:[],teachers:[],learners:[],assignments:[],classTeacherAssignments:[],resources:[]};let markSaveTimer=null;
@@ -77,10 +78,45 @@ async function applyGlobalAcademicPeriod(detail={}){
  syncingGlobalPeriod=true;
  try{pending.filter(Boolean).forEach(control=>control.dispatchEvent(new Event('change',{bubbles:true})));}
  finally{syncingGlobalPeriod=false;}
- if($('learnerFilterYear'))renderLearners();
+ await refreshAcademicYearRoster(yearId);
  renderAssignments();
  renderClassTeachers(state.classTeacherAssignments);
  window.dispatchEvent(new CustomEvent('zelimu:academic-period-updated',{detail:{yearId,termId,terms:rows}}));
+}
+let academicRosterRequest=0;
+async function refreshAcademicYearRoster(yearId){
+ const request=++academicRosterRequest,query=academicYearQuery(yearId);
+ const [overview,classes,learners]=await Promise.all([
+  api(`/api/school/${sid}/overview${query}`),
+  api(`/api/people/${sid}/classes${query}`),
+  api(`/api/people/${sid}/learners${query}`)
+ ]);
+ if(request!==academicRosterRequest)return;
+ const classId=$('learnerFilterClass')?.value||'',openClass=window._openClassListId||'';
+ state.classes=classes;
+ state.learners=[...new Map(learners.map(learner=>[learner.id,learner])).values()];
+ if($('learnerCount'))$('learnerCount').textContent=overview.learner_count;
+ renderLearnerFilters();
+ if($('learnerFilterYear'))$('learnerFilterYear').value=yearId;
+ if(classId&&[...$('learnerFilterClass').options].some(option=>option.value===classId))$('learnerFilterClass').value=classId;
+ renderLearners();
+ document.querySelectorAll('#classes .class-card .class-open').forEach(button=>{
+  const schoolClass=state.classes.find(item=>String(item.id)===String(button.dataset.classId));
+  const count=button.querySelector('.pill');
+  if(schoolClass&&count)count.textContent=`${schoolClass.learner_count} learners`;
+ });
+ document.querySelectorAll('#classListCards .class-list-open').forEach(button=>{
+  const schoolClass=state.classes.find(item=>String(item.id)===String(button.dataset.classId));
+  const count=button.closest('.class-list-tile')?.querySelector('.class-count');
+  if(schoolClass&&count)count.textContent=String(schoolClass.learner_count||0);
+ });
+ const reportClass=$('reportClass');
+ if(reportClass)Array.from(reportClass.options).forEach(option=>{
+  const schoolClass=state.classes.find(item=>String(item.id)===String(option.value));
+  if(schoolClass)option.textContent=`${schoolClass.name} ${schoolClass.stream||''} · ${schoolClass.learner_count} learners`;
+ });
+ await loadClassLists();
+ if(openClass&&$('classListDetail')?.style.display!=='none')await openClassList(openClass);
 }
 window.addEventListener('zelimu:academic-period-change',event=>{
  const detail=event.detail||{},headerYear=$('z7YearSelect'),headerTerm=$('z7TermSelect');
@@ -218,6 +254,11 @@ async function setupMarkControl(){
   }catch(e){console.warn('Mark control centre:',e.message);}
 }
 async function load(){applyRoleView();if(isPlatformOwner){try{const ss=await api('/api/platform/schools');const sw=$('ownerSchoolSwitch');sw.style.display='block';sw.innerHTML=ss.map(x=>`<option value="${x.id}">${esc(x.name)} · ${x.status}</option>`).join('');sw.value=sid;sw.onchange=()=>{location.href='/dashboard.html?school_id='+encodeURIComponent(sw.value)};}catch(e){console.warn('Owner school switch unavailable',e.message)}}const results=await Promise.allSettled([api(`/api/school/${sid}/overview`),api(`/api/school/${sid}/structure`),api(`/api/school/${sid}/academic-years`),api(`/api/people/${sid}/classes`),api(`/api/people/${sid}/subjects`),api(`/api/people/${sid}/teachers`),api(`/api/people/${sid}/learners`),api(`/api/people/${sid}/assignments`),api(`/api/people/${sid}/class-teachers`)]);const [ovR,structureR,yearsR,classesR,subjectsR,teachersR,learnersR,assignmentsR,classTeachersR]=results;if(ovR.status!=='fulfilled')throw ovR.reason;const ov=ovR.value;const structure=structureR.status==='fulfilled'?structureR.value:[];const years=yearsR.status==='fulfilled'?yearsR.value:[];const classes=classesR.status==='fulfilled'?classesR.value:[];const subjects=subjectsR.status==='fulfilled'?subjectsR.value:[];const teachers=teachersR.status==='fulfilled'?teachersR.value:[];const learnersRaw=learnersR.status==='fulfilled'?learnersR.value:[];const learners=[...new Map(learnersRaw.map(x=>[x.id,x])).values()];const assignments=assignmentsR.status==='fulfilled'?assignmentsR.value:[];const classTeachers=classTeachersR.status==='fulfilled'?classTeachersR.value:[];Object.assign(state,{years,classes,subjects,teachers,learners,assignments,teacherAssignments:assignments,classTeacherAssignments:classTeachers,structure});initGradingEditor();await loadGradings();await loadClassLists();$('schoolTitle').textContent=`${ov.name} · ${ov.template_code}`;$('who').textContent=`${user.first_name||''} ${user.last_name||''} · ${user.role}`;$('learnerCount').textContent=ov.learner_count;$('teacherCount').textContent=ov.teacher_count;$('template').textContent=ov.template_code;$('structure').innerHTML=structure.map(x=>`<div class="item"><b>${x.section_name}</b> · ${x.name}</div>`).join('')||'No levels found.';opts($('classLevel'),structure.map(x=>({...x,id:x.level_id})),x=>`${x.section_name} · ${x.name}`);opts($('learnerClass'),classes,x=>`${x.name} ${x.stream||''} · ${x.level_name||''}`);opts($('aTeacher'),teachers,x=>`${x.staff_no} · ${x.first_name} ${x.last_name}`);opts($('ctTeacher'),teachers,x=>`${x.staff_no} · ${x.first_name} ${x.last_name}`);opts($('accountTeacher'),teachers,x=>`${x.staff_no} · ${x.first_name} ${x.last_name}`);opts($('aSubject'),subjects,x=>`${x.code} · ${x.name}`);opts($('asClass'),classes,x=>`${x.name} ${x.stream||''} · ${x.level_name||''}`,'Select class…');opts($('asSubject'),subjects,x=>`${x.code} · ${x.name}`,'Select subject…');opts($('aClass'),classes,x=>`${x.name} ${x.stream||''} · ${x.level_name||''}`);opts($('ctClass'),classes,x=>`${x.name} ${x.stream||''} · ${x.level_name||''}`);for(const id of ['aYear','ctYear','asYear','resYear','mYear','reportYear','learnerYear','mcYear','pubYear','anYear'])opts($(id),years,x=>x.year_label);opts($('mClass'),roleAllowedClasses(classes),x=>`${x.name} ${x.stream||''} · ${x.level_name||''}`);if(years[0]){$('learnerYear').value=years[0].id;await Promise.all(['asTerm','resTerm','mTerm','reportTerm','dateTerm'].map(id=>terms(years[0].id,$(id))));await Promise.all(['aTerm','ctTerm'].map(id=>terms(years[0].id,$(id),true,'All terms (recommended)')));}opts($('reportLearner'),[],x=>`${x.first_name} ${x.last_name}`,'Select class first…');opts($('reportClass'),roleAllowedClasses(classes),x=>`${x.name} ${x.stream||''} · ${x.learner_count} learners`);opts($('resourceSubject'),subjects,x=>`${x.code||''} · ${x.name||''}`,'All / General');opts($('resourceClass'),classes,x=>`${x.name||''} ${x.stream||''}`,'All / General');opts($('resourceYear'),years,x=>x.year_label,'All years');opts($('resourceFilterSubject'),subjects,x=>`${x.code||''} · ${x.name||''}`,'All subjects');opts($('resourceFilterClass'),classes,x=>`${x.name||''} ${x.stream||''}`,'All classes');opts($('resourceFilterYear'),years,x=>x.year_label,'All years');$('years').innerHTML=years.map(y=>`<div class="item"><b>${esc(y.year_label)}</b> · ${esc(String(y.start_date||'').slice(0,10)||'No start date')} → ${esc(String(y.end_date||'').slice(0,10)||'No end date')} <span class="pill">${esc(y.status||'')}</span> <button type="button" class="btn mini secondary" data-year-edit="${y.id}">EDIT</button></div>`).join('')||'No academic years yet.';$('classes').innerHTML=classes.map(x=>`<div class="item class-card"><button type="button" class="class-open" data-class-id="${x.id}"><b>${x.name} ${x.stream||''}</b> · ${x.level_name||''}<span class="pill">${x.learner_count} learners</span></button><button type="button" class="btn danger class-delete" data-class-id="${x.id}" data-class-name="${esc(x.name+' '+(x.stream||''))}">Remove</button><button type="button" class="btn mini secondary edit-class" data-class-id="${x.id}">EDIT</button></div>`).join('')||'No active classes yet.';renderTeachers(teachers);renderLearnerFilters();renderLearners();opts($('assignmentClassFilter'),classes,x=>`${x.name} ${x.stream||''}`);opts($('assignmentTeacherFilter'),teachers,x=>`${x.first_name} ${x.last_name}`);opts($('assignmentSubjectFilter'),subjects,x=>`${x.code} · ${x.name}`);opts($('tamTeacher'),teachers,x=>`${x.staff_no||''} · ${x.first_name||''} ${x.last_name||''}`);opts($('tamClass'),classes,x=>`${x.name} ${x.stream||''} · ${x.level_name||''}`);opts($('tamSubject'),subjects,x=>`${x.code} · ${x.name}`);for(const id of ['tamYear'])opts($(id),years,x=>x.year_label);if(years[0])await terms(years[0].id,$('tamTerm'),true,'All terms (recommended)');renderAssignments();renderClassTeachers(classTeachers);opts($('leadershipTeacher'),teachers,x=>`${x.staff_no} · ${x.first_name} ${x.last_name}`);initPromotion();loadLeadership();loadUserControl();try{const ident=await api(`/api/settings/${sid}/identity`);$('identityForm').school_name.value=ident.name||'';$('identityForm').motto.value=ident.motto||'';$('identityForm').primary_color.value=ident.primary_color||'#17365D';$('identityForm').secondary_color.value=ident.secondary_color||'#D9A441';applySchoolTheme(ident);$('identityForm').address.value=ident.address||'';$('identityForm').contact_phone.value=ident.contact_phone||'';$('identityForm').contact_email.value=ident.contact_email||'';$('siteContactEmail').textContent=ident.contact_email||'School contact email';$('logoBox').innerHTML=ident.logo_url?`<img class="logo-preview" src="${ident.logo_url}" alt="School logo">`:'No logo uploaded yet.';try{const assets=await api(`/api/documents/${sid}/assets`);const stamp=assets.find(a=>a.asset_type==='STAMP');$('stampBox').innerHTML=stamp?`<img class="stamp-preview" src="${stamp.file_url}" alt="School stamp"><div class="muted small">Active stamp · effective ${esc(stamp.effective_from||'')}</div>`:'No active stamp uploaded yet.';}catch{} }catch(e){console.warn('School identity could not be loaded:',e.message);}await Promise.all([loadResources(),isTeacher?setupTeacher():Promise.resolve(),setupResultFilters(),loadParentControls(),isAdmin?setupMarkControl():Promise.resolve(),(isAdmin||isLeadership)?setupAnalytics():Promise.resolve()]);if(isClassTeacher){await setupClassTeacherLearnerForm();renderLearnerFilters();renderLearners();await setupClassTeacherWorkspace();}if(isTeacher||isClassTeacher)await loadClassLists();}
+const loadAllSchoolData=load;
+load=async function(){
+ await loadAllSchoolData();
+ if(state.academicPeriod?.yearId)await refreshAcademicYearRoster(state.academicPeriod.yearId);
+};
 function renderTeachers(list){const q=($('teacherSearch').value||'').toLowerCase();const rows=list.filter(x=>`${x.staff_no} ${x.first_name} ${x.last_name} ${x.email||''} ${x.account_roles||''}`.toLowerCase().includes(q));$('teachers').innerHTML=rows.map(x=>`<button type="button" class="item person-card" data-teacher-id="${x.id}"><span class="avatar">${(x.first_name||'?')[0]}${(x.last_name||'')[0]}</span><span style="flex:1"><b>${esc(x.first_name||'')} ${esc(x.last_name||'')}</b><br><span class="muted small">${esc(x.staff_no||'')} · ${esc(x.email||'No email')}</span><br><span class="pill">${esc(x.account_roles||'NO LOGIN ROLE')} · Mark Entry: ${x.mark_entry_enabled?'ON':'OFF'}</span></span></button>`).join('')||'<div class="notice">No teachers match the search.</div>'}
 function renderLearnerFilters(){
  opts($('learnerFilterYear'),state.years,x=>x.year_label);
@@ -259,12 +300,15 @@ function renderLearners(){
 async function refreshLearnerRoster(classId){
  const currentYear=$('learnerFilterYear')?.value||'';
  const currentClass=String(classId||$('learnerFilterClass')?.value||'');
- const [classes,learners]=await Promise.all([
-  api(`/api/people/${sid}/classes`),
-  api(`/api/people/${sid}/learners`)
+ const query=academicYearQuery(currentYear);
+ const [overview,classes,learners]=await Promise.all([
+  api(`/api/school/${sid}/overview${query}`),
+  api(`/api/people/${sid}/classes${query}`),
+  api(`/api/people/${sid}/learners${query}`)
  ]);
  state.classes=classes;
  state.learners=[...new Map(learners.map(learner=>[learner.id,learner])).values()];
+ if($('learnerCount'))$('learnerCount').textContent=overview.learner_count;
  renderLearnerFilters();
  if(currentYear&&state.years.some(year=>String(year.id)===String(currentYear)))$('learnerFilterYear').value=currentYear;
  if(currentClass==='__unassigned__')$('learnerFilterClass').value='__unassigned__';

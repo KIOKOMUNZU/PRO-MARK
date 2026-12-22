@@ -2,7 +2,18 @@ const express=require('express'),db=require('../db');
 const {authenticate,roles,schoolBoundary}=require('../middleware/auth');
 const {assertBelongs}=require('../services/tenant');
 const router=express.Router();router.use(authenticate);
-router.get('/:schoolId/overview',schoolBoundary,async(req,res)=>{try{const q=await db.query(`SELECT s.id,s.code,s.name,s.status,t.code template_code,si.motto,si.logo_url,si.primary_color,si.secondary_color,(SELECT count(*) FROM learners l WHERE l.school_id=s.id AND l.is_active) learner_count,(SELECT count(*) FROM teachers x WHERE x.school_id=s.id AND x.is_active) teacher_count FROM schools s JOIN school_templates t ON t.id=s.template_id JOIN school_identity si ON si.school_id=s.id WHERE s.id=$1`,[req.params.schoolId]);if(!q.rows[0])return res.status(404).json({error:'School not found'});res.json(q.rows[0]);}catch(e){console.error(e);res.status(500).json({error:'Unable to load school overview'});}});
+router.get('/:schoolId/overview',schoolBoundary,async(req,res)=>{
+ try{
+  const sid=req.params.schoolId,yearId=String(req.query.academic_year_id||'');
+  if(yearId)await assertBelongs('academic_years',yearId,sid);
+  const learnerCount=yearId
+   ?`(SELECT count(DISTINCT e.learner_id) FROM learner_enrollments e JOIN learners l ON l.id=e.learner_id AND l.school_id=e.school_id WHERE e.school_id=s.id AND e.academic_year_id=$2 AND COALESCE(e.status,'ACTIVE') IN ('ACTIVE','COMPLETED') AND COALESCE(l.is_active,true)=true)`
+   :`(SELECT count(*) FROM learners l WHERE l.school_id=s.id AND l.is_active)`;
+  const q=await db.query(`SELECT s.id,s.code,s.name,s.status,t.code template_code,si.motto,si.logo_url,si.primary_color,si.secondary_color,${learnerCount} learner_count,(SELECT count(*) FROM teachers x WHERE x.school_id=s.id AND x.is_active) teacher_count FROM schools s JOIN school_templates t ON t.id=s.template_id JOIN school_identity si ON si.school_id=s.id WHERE s.id=$1`,yearId?[sid,yearId]:[sid]);
+  if(!q.rows[0])return res.status(404).json({error:'School not found'});
+  res.json(q.rows[0]);
+ }catch(e){console.error(e);res.status(e.status||500).json({error:e.status?e.message:'Unable to load school overview'});}
+});
 router.get('/:schoolId/structure',schoolBoundary,async(req,res)=>{try{const q=await db.query(`SELECT ss.id section_id,ss.code section_code,ss.name section_name,sl.id level_id,sl.code,sl.name FROM school_sections ss JOIN school_levels sl ON sl.school_section_id=ss.id WHERE ss.school_id=$1 AND ss.is_active AND sl.is_active ORDER BY ss.sort_order,sl.sort_order`,[req.params.schoolId]);res.json(q.rows);}catch(e){res.status(500).json({error:'Unable to load academic structure'});}});
 router.get('/:schoolId/academic-years',schoolBoundary,async(req,res)=>{try{await db.query(`INSERT INTO terms(school_id,academic_year_id,term_no,name) SELECT ay.school_id,ay.id,v.term_no,'Term '||v.term_no FROM academic_years ay CROSS JOIN (VALUES(1),(2),(3)) v(term_no) WHERE ay.school_id=$1 AND NOT EXISTS(SELECT 1 FROM terms t WHERE t.academic_year_id=ay.id AND t.term_no=v.term_no)`,[req.params.schoolId]);const q=await db.query(`SELECT * FROM academic_years WHERE school_id=$1 ORDER BY start_date DESC NULLS LAST,year_label DESC`,[req.params.schoolId]);res.json(q.rows);}catch(e){res.status(500).json({error:'Unable to load academic years'});}});
 router.post('/:schoolId/academic-years',schoolBoundary,roles('SCHOOL_ADMIN','ADMIN'),async(req,res)=>{const sid=req.params.schoolId,b=req.body,c=await db.pool.connect();try{const label=String(b.year_label||'').trim();if(!label)throw Error('Academic year is required');
