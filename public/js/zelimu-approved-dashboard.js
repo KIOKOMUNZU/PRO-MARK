@@ -651,7 +651,6 @@ function make(){
    }
   };
   $('z7Refresh')?.addEventListener('click',load);
-  $('z7YearSelect')?.addEventListener('change',()=>setTimeout(load,900));
   $('z7TermSelect')?.addEventListener('change',load);
   window.addEventListener('zelimu:academic-period-updated',event=>{
    const yearId=String(event.detail?.yearId||'');

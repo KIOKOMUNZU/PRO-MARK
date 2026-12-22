@@ -2,6 +2,7 @@
 :root{
  --zd-canvas:oklch(.965 .008 165);--zd-surface:oklch(.995 .002 165);
  --zd-ink:oklch(.27 .035 165);--zd-muted:oklch(.48 .025 165);
+ --zd-link:oklch(.43 .12 245);
  --zd-forest:oklch(.27 .052 165);--zd-forest-raised:oklch(.34 .055 165);
  --zd-on-forest:oklch(.98 .005 165);--zd-lime:oklch(.89 .17 125);
  --zd-border:oklch(.87 .02 165);--zd-blue:oklch(.43 .12 245);
@@ -281,7 +282,7 @@ html body:has(.z7) .z7 .z7-kpi:nth-child(n){background:linear-gradient(135deg,va
 html body:has(.z7) .z7 .z7-kpi:nth-child(4){--g1:oklch(.5 .12 65);--g2:oklch(.4 .1 50)}
 html body:has(.z7) .z7 .z7-kpi:nth-child(n) .z7-kpi-name,html body:has(.z7) .z7 .z7-kpi:nth-child(n) .z7-kpi-number,html body:has(.z7) .z7 .z7-kpi:nth-child(n) .z7-kpi-note{color:oklch(.99 0 0)!important;opacity:1!important}
 html body:has(.z7) .z7 .z7-kpi:nth-child(n) .z7-kpi-medal{background:oklch(1 0 0 / .18)!important;color:oklch(.99 0 0)!important}
-html body:has(.z7) .z7 .z7-panel .z7-panelhead h2{color:oklch(.99 0 0)!important}
-html body:has(.z7) .z7 .z7-panel .z7-panelhead .z7-link{color:oklch(.99 0 0)!important}
+html body:has(.z7) .z7 .z7-panel .z7-panelhead h2{color:var(--zd-ink)!important}
+html body:has(.z7) .z7 .z7-panel .z7-panelhead .z7-link{color:var(--zd-link)!important}
 html body:has(.z7) .z7 .z7-toolbar .z7-user,html body:has(.z7) .z7 .z7-toolbar #z7User{color:var(--zd-ink)!important}
 html body:has(.z7) .z7 .z7-toolbar .z7-user small,html body:has(.z7) .z7 .z7-toolbar #z7Role{color:var(--zd-muted)!important}

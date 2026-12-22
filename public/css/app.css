@@ -26,6 +26,23 @@ button,input,select,textarea{font:inherit}.page{max-width:1380px;margin:auto;pad
 .portal-hero{position:relative;overflow:hidden}.portal-hero:after{content:'✦  ✧  ✦  ✧  ✦';position:absolute;right:22px;bottom:10px;letter-spacing:10px;opacity:.10;font-size:26px}.notice marquee{font-weight:800;line-height:1.6}.class-report-table{margin-top:14px;background:linear-gradient(180deg,#fff,#fbfcfd)}.class-report-table .table-wrap{max-height:360px}.class-report-table table{min-width:620px}.class-report-table .btn{padding:7px 10px;font-size:11px}.passport-mini{background:#eef3f7}.bulk-mark-table .learner-cell{min-width:250px}.bulk-mark-table .learner-cell b{white-space:normal}
 @media(max-width:700px){.class-report-table{padding:12px}.class-report-table .table-wrap{overflow:visible;border:0}.class-report-table table{min-width:0;font-size:12px}.class-report-table thead{display:none}.class-report-table tbody,.class-report-table tr,.class-report-table td{display:block;width:100%}.class-report-table tr{border:1px solid var(--line);border-radius:12px;margin-bottom:8px;padding:8px;background:#fff}.class-report-table td{border:0;padding:5px 7px}.class-report-table td:nth-child(1),.class-report-table td:nth-child(3){display:inline-block;width:50%;font-size:11px;color:var(--muted)}.class-report-table td:nth-child(4){padding-top:8px}.class-report-table .learner-cell{min-width:0}.bulk-mark-wrap{overflow:visible;border:0}.bulk-mark-table{min-width:0}.bulk-mark-table thead{display:none}.bulk-mark-table tbody,.bulk-mark-table tr,.bulk-mark-table td{display:block;width:100%}.bulk-mark-table tr{border:1px solid var(--line);border-radius:14px;margin-bottom:10px;padding:10px;background:#fff;box-shadow:0 4px 14px rgba(20,35,60,.05)}.bulk-mark-table td{border:0;padding:4px 2px}.bulk-mark-table td:first-child{display:none}.bulk-mark-table td:nth-child(2){padding-bottom:7px}.bulk-mark-table td:nth-child(3):before{content:'Admission: ';font-weight:800;color:var(--muted)}.bulk-mark-table td:nth-child(4):before{content:'MARK ';display:block;font-size:10px;font-weight:900;color:var(--muted);letter-spacing:.08em;margin-bottom:4px}.bulk-mark-table td:nth-child(5):before{content:'REMARK ';display:block;font-size:10px;font-weight:900;color:var(--muted);letter-spacing:.08em;margin-bottom:4px}.bulk-mark-input{width:100%;max-width:none;height:48px;font-size:20px}.bulk-remark-input{width:100%;min-width:0}.save-status{display:block;padding:3px 0}.mark-context{font-size:13px}.theme-swatches{justify-content:flex-start}.theme-swatches i{width:24px;height:24px}}
 
+/* Report-card filters remain ordered and touch-friendly on phones. */
+#reports .report-card-filters{grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+#reports .report-card-filters>label{min-width:0}
+#reports .report-card-filters select{width:100%;min-width:0;min-height:46px}
+#reports .report-card-actions>button{min-height:46px}
+@media(max-width:700px){
+ #reports .report-card-filters{grid-template-columns:minmax(0,1fr);gap:12px}
+ #reports .report-card-filters select{min-height:48px;font-size:16px}
+ #reports .report-card-actions{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;width:100%}
+ #reports .report-card-actions>button{width:100%;min-height:48px;margin:0}
+ #reports .report-designation-panel>.grid{grid-template-columns:minmax(0,1fr)}
+ #reports .report-designation-panel .actions{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+ #reports .report-designation-panel .actions>button{width:100%;min-height:48px}
+ #reports #classReportRows .btn{min-height:44px;padding:9px 12px}
+ #reports .report-preview-shell iframe{height:min(72vh,640px)}
+}
+
 /* ZELIMU CBC 3.4.5 controls */
 .class-card{gap:10px}.class-card .class-open{border:0;background:transparent;display:flex;justify-content:space-between;align-items:center;gap:10px;flex:1;text-align:left;cursor:pointer;color:var(--ink);font:inherit}.school-control-card{display:flex;justify-content:space-between;align-items:center;gap:14px}.school-control-card .actions{justify-content:flex-end}.owner-school-switch{max-width:220px;padding:7px 9px}.stamp-preview{max-width:100px;max-height:70px;object-fit:contain;display:block;margin-bottom:5px}@media(max-width:700px){.school-control-card{align-items:stretch;flex-direction:column}.school-control-card .actions{display:grid;grid-template-columns:1fr 1fr}.owner-school-switch{max-width:170px}.class-card .class-open{min-width:0}}
 

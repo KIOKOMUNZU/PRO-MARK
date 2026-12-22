@@ -12,18 +12,25 @@ const peopleRoutes=fs.readFileSync(path.join(__dirname,'../backend/routes/people
 const assessmentRoutes=fs.readFileSync(path.join(__dirname,'../backend/routes/assessments.js'),'utf8');
 const financeRoutes=fs.readFileSync(path.join(__dirname,'../backend/routes/finance.js'),'utf8');
 const portalStyles=fs.readFileSync(path.join(__dirname,'../public/css/zelimu-approved-dashboard.css'),'utf8');
+const lateModuleStyles=fs.readFileSync(path.join(__dirname,'../public/css/dashboard/16-zaV5Styles.css'),'utf8');
+const appStyles=fs.readFileSync(path.join(__dirname,'../public/css/app.css'),'utf8');
 
 test('the approved portal stylesheet follows dashboard and module-specific styles',()=>{
   const moduleStyles=dashboard.indexOf('/css/assessment-hub.css');
   const portalStyle=dashboard.indexOf('/css/zelimu-approved-dashboard.css');
   const modernStyle=dashboard.indexOf('/css/zelimu-dashboard-modern.css');
+  const lastModuleStyle=dashboard.indexOf('/css/dashboard/16-zaV5Styles.css');
   const startupScript=dashboard.indexOf('<script defer src="/js/zelimu-gold-theme.js');
 
   assert.notEqual(moduleStyles,-1,'Assessment module stylesheet must be present.');
   assert.notEqual(portalStyle,-1,'Approved portal stylesheet must be present.');
   assert.notEqual(startupScript,-1,'Dashboard startup script must be present.');
   assert.ok(portalStyle>moduleStyles,'Shared portal styles must load after module-specific styles.');
+  assert.ok(lastModuleStyle>moduleStyles,'Late module styles must load before approved dashboard styles.');
+  assert.ok(portalStyle>lastModuleStyle,'Approved dashboard styles must follow all module styles.');
   assert.ok(modernStyle>portalStyle,'Modern dashboard presentation must load after approved dashboard styles.');
+  assert.ok(modernStyle>lastModuleStyle,'Modern dashboard presentation must load after all earlier themes.');
+  assert.doesNotMatch(lateModuleStyles,/(?:^|\})\s*\.z7(?:\s|[{,])/,'Legacy dashboard theme rules must not compete with the modern layer.');
   assert.ok(portalStyle<startupScript,'Shared portal styles must load before dashboard scripts run.');
   const modernStyles=fs.readFileSync(path.join(__dirname,'../public/css/zelimu-dashboard-modern.css'),'utf8');
   assert.match(modernStyles,/body:has\(\.z7-teacher-view\) \.z7-teacher-view \.z7-teacher-guide/);
@@ -113,6 +120,8 @@ test('dashboard loads the instant academic period and opens modules as full-scre
   assert.match(modernStyles,/body\.z7-module-open #zelimuWorkspaceDisplay > \.nav-managed-section\.nav-active\{[\s\S]*min-height:100dvh!important/);
   assert.match(modernStyles,/color:#fff!important;[\s\S]*text-shadow:0 1px 2px/);
   assert.match(modernStyles,/\.z7-kpi:nth-child\(4\)\{--g1:#875900;--g2:#704900\}/);
+  assert.match(modernStyles,/\.z7-panel \.z7-panelhead h2\{color:var\(--zd-ink\)!important\}/);
+  assert.doesNotMatch(modernStyles,/\.z7-panel \.z7-panelhead h2\{color:oklch\(\.99 0 0\)!important\}/);
 });
 
 test('dashboard loading feedback and mobile navigation remain accessible',()=>{
@@ -136,8 +145,53 @@ test('dashboard API requests time out instead of holding startup indefinitely',(
   assert.match(dashboardLogic,/Request timed out after 20 seconds:/);
   assert.match(approvedDashboard,/signal:AbortSignal\.timeout\(20000\)/);
   assert.match(approvedDashboard,/finally\{[\s\S]*setDashboardBusy\(false\)[\s\S]*loading=false/);
-  assert.match(dashboard,/zelimu-approved-dashboard\.js\?v=20261222-period-pipeline1/);
-  assert.match(dashboard,/02-dashboard\.js\?v=20261222-year-roster-counts1/);
+  assert.match(dashboard,/zelimu-approved-dashboard\.js\?v=20261222-period-pipeline2/);
+  assert.match(dashboard,/02-dashboard\.js\?v=20261222-year-period-responsive1/);
+});
+
+test('year changes refresh promptly and ignore stale term requests',()=>{
+  assert.doesNotMatch(approvedDashboard,/z7YearSelect.*setTimeout\(load,900\)/);
+  const periodReady=dashboardLogic.indexOf("window.dispatchEvent(new CustomEvent('zelimu:academic-period-updated'");
+  const rosterRefresh=dashboardLogic.indexOf('await refreshAcademicYearRoster(yearId)',periodReady);
+  assert.ok(periodReady>=0&&rosterRefresh>periodReady);
+  assert.match(dashboardLogic,/let academicPeriodRequest=0/);
+  assert.match(dashboardLogic,/if\(request!==academicPeriodRequest\)return/);
+});
+
+test('global academic-period changes synchronize Report Cards without re-emitting internal changes',()=>{
+  assert.match(dashboardLogic,/\['reportYear','reportTerm'\]/);
+  assert.match(dashboardLogic,/if\(syncingGlobalPeriod\|\|!\(control instanceof HTMLSelectElement\)\)return/);
+  assert.match(dashboardLogic,/window\.addEventListener\('zelimu:academic-period-updated',refreshReportsForPeriod\)/);
+  assert.doesNotMatch(dashboardLogic,/safeOn\('reportYear','change'/);
+  assert.doesNotMatch(dashboardLogic,/safeOn\('reportTerm','change'/);
+});
+
+test('Report Cards use the requested filter order and phone-sized controls',()=>{
+  const filters=dashboard.match(/<div class="grid report-card-filters">([\s\S]*?)<\/div>/)?.[1]||'';
+  const order=[...filters.matchAll(/id="(reportYear|reportTerm|reportClass|reportLearner)"/g)].map(match=>match[1]);
+  assert.deepEqual(order,['reportYear','reportTerm','reportClass','reportLearner']);
+  assert.match(dashboard,/\/css\/app\.css\?v=20261222-report-cards-mobile1/);
+  assert.match(appStyles,/#reports \.report-card-filters select\{width:100%;min-width:0;min-height:46px\}/);
+  assert.match(appStyles,/@media\(max-width:700px\)[\s\S]*#reports \.report-card-actions>button\{width:100%;min-height:48px/);
+});
+
+test('report operations use the current selector context and keep historical class-teacher context',()=>{
+  assert.match(dashboardLogic,/reportPath\('term',context\.learnerId,context\.yearId,context\.termId,'pdf'\)/);
+  assert.match(dashboardLogic,/reportPath\('year',context\.learnerId,context\.yearId,'pdf'\)/);
+  assert.match(dashboardLogic,/reportPath\('class',classId,yearId,termId,'pdf'\)/);
+  assert.match(dashboardLogic,/reportPath\('designation',c\.learner_id,c\.academic_year_id,c\.term_id\)/);
+  assert.match(dashboardLogic,/api\(reportPath\('designation'\),\{method:'PUT',body:\{\.\.\.c,/);
+  assert.match(dashboardLogic,/reportPath\('term',l,y,t\)/);
+  assert.match(dashboardLogic,/safeOn\('termReport','click'/);
+  assert.match(dashboardLogic,/safeOn\('annualReport','click'/);
+  assert.match(dashboardLogic,/safeOn\('classReport','click',downloadClassReportPdf\)/);
+  assert.match(dashboardLogic,/safeOn\('termReportPreview','click'/);
+  assert.match(dashboardLogic,/safeOn\('loadTermExamBreakdown','click',loadTermExamBreakdown\)/);
+  const historical=dashboardLogic.slice(dashboardLogic.indexOf("if(b.classList.contains('class-teacher-report'))"),dashboardLogic.indexOf("if(b.classList.contains('class-teacher-promote'))"));
+  assert.match(historical,/terms\(y,\$\('reportTerm'\)\)/);
+  assert.match(historical,/state\.classTeacherAssignments\|\|\[\]/);
+  assert.match(historical,/reportClass\.add\(new Option/);
+  assert.doesNotMatch(historical,/dispatchEvent/);
 });
 
 test('command-centre finance uses a compact role-protected summary endpoint',()=>{

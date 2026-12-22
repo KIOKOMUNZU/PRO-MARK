@@ -36,15 +36,18 @@ const state={schoolId:sid,years:[],terms:{},levels:[],classes:[],subjects:[],tea
 const globalPeriodPairs=[
  ['markYear','markTerm'],['asYear','asTerm'],['resYear','resTerm'],['mcYear','mcTerm'],
  ['pubYear','pubTerm'],['anYear','anTerm'],['aYear','aTerm'],['ctYear','ctTerm'],
- ['tamYear','tamTerm'],['cmYear','cmTerm'],['pm24YearFilter','pm24TermFilter'],
+ ['tamYear','tamTerm'],['cmYear','cmTerm'],['pm24YearFilter','pm24TermFilter'],['reportYear','reportTerm'],
  ['dcCertificateYear','dcCertificateTerm']
 ];
 const globalPeriodYearFilters=['learnerFilterYear','resourceFilterYear','attYear'];
 let syncingGlobalPeriod=false;
+let academicPeriodRequest=0;
 async function applyGlobalAcademicPeriod(detail={}){
  const yearId=String(detail.yearId||'');
  if(!yearId||!state.years.some(year=>String(year.id)===yearId))return;
+ const request=++academicPeriodRequest;
  const rows=state.terms[yearId]||await terms(yearId,null);
+ if(request!==academicPeriodRequest)return;
  const requestedTerm=String(detail.termId||'');
  const termId=rows.some(term=>String(term.id)===requestedTerm)?requestedTerm:String(rows[0]?.id||'');
  state.academicPeriod={yearId,termId};
@@ -78,10 +81,11 @@ async function applyGlobalAcademicPeriod(detail={}){
  syncingGlobalPeriod=true;
  try{pending.filter(Boolean).forEach(control=>control.dispatchEvent(new Event('change',{bubbles:true})));}
  finally{syncingGlobalPeriod=false;}
+ window.dispatchEvent(new CustomEvent('zelimu:academic-period-updated',{detail:{yearId,termId,terms:rows}}));
  await refreshAcademicYearRoster(yearId);
+ if(request!==academicPeriodRequest)return;
  renderAssignments();
  renderClassTeachers(state.classTeacherAssignments);
- window.dispatchEvent(new CustomEvent('zelimu:academic-period-updated',{detail:{yearId,termId,terms:rows}}));
 }
 let academicRosterRequest=0;
 async function refreshAcademicYearRoster(yearId){
@@ -829,7 +833,23 @@ async function setupClassTeacherWorkspace(){
    if(b.classList.contains('class-teacher-class-list')){showSection('classLists');await openClassList(cls);return;}
    if(b.classList.contains('class-teacher-mark-progress')){await openPM24(9);const c=$('pm24ClassFilter');if(c){c.value=cls;c.dispatchEvent(new Event('change'));}return;}
    if(b.classList.contains('class-teacher-merit')){showSection('merit');$('mYear').value=y;await terms(y,$('mTerm'));if(t)$('mTerm').value=t;$('mClass').value=cls;await generateMerit();return;}
-   if(b.classList.contains('class-teacher-report')){showSection('reports');$('reportYear').value=y;await terms(y,$('reportTerm'));if(t)$('reportTerm').value=t;$('reportClass').value=cls;await loadClassReportRegister();return;}
+   if(b.classList.contains('class-teacher-report')){
+    showSection('reports');
+    $('reportYear').value=y;
+    await terms(y,$('reportTerm'));
+    if(t)$('reportTerm').value=t;
+    const reportClass=$('reportClass');
+    if(reportClass&&![...reportClass.options].some(option=>String(option.value)===String(cls))){
+     const historical=(state.classTeacherAssignments||[]).find(item=>String(item.class_id)===String(cls)&&String(item.academic_year_id)===String(y)&&(!t||!item.term_id||String(item.term_id)===String(t)));
+     if(historical){
+      const label=[`${historical.class_name||'Class'} ${historical.stream||''}`.trim(),historical.level_name].filter(Boolean).join(' · ');
+      reportClass.add(new Option(label,cls));
+     }
+    }
+    if(reportClass)reportClass.value=cls;
+    await loadClassReportRegister();
+    return;
+   }
    if(b.classList.contains('class-teacher-promote')){const source=state.classes.find(x=>String(x.id)===String(cls));const srcYear=state.years.find(x=>String(x.id)===String(y));const nextYear=state.years.find(x=>Number(x.year_label)===Number(srcYear?.year_label)+1);if(!nextYear)return alert('Create the next academic year first.');const candidates=state.classes.filter(x=>String(x.school_level_id)!==String(source?.school_level_id) && (!source?.stream || String(x.stream||'').toLowerCase()===String(source.stream||'').toLowerCase()));const list=candidates.map((x,i)=>`${i+1}. ${x.name} ${x.stream||''}`).join('\n');if(!candidates.length)return alert('No destination class is available in the next level.');const pick=Number(prompt(`Promote learners from ${source?.name||'this class'} to ${nextYear.year_label}.\nChoose destination class number:\n${list}`));const dest=candidates[pick-1];if(!dest)return alert('Invalid destination class.');const enr=await api(`/api/people/${sid}/enrollments/${y}`);const learners=enr.filter(x=>String(x.class_id)===String(cls));if(!learners.length)return alert('No learners are enrolled in this class for the selected year.');if(!confirm(`Promote all ${learners.length} learner(s) from ${source?.name||'this class'} to ${dest.name} ${dest.stream||''} for ${nextYear.year_label}? Historical marks will remain preserved.`))return;try{const r=await api(`/api/people/${sid}/promote`,{method:'POST',body:{learner_ids:learners.map(x=>x.learner_id),source_year_id:y,source_class_id:cls,destination_year_id:nextYear.id,destination_class_id:dest.id,reason:'Class Teacher academic-year promotion'}});alert(`Promoted ${r.promoted} learner(s) successfully.`);await load();}catch(x){alert(x.message);}return;}
    if(b.classList.contains('class-teacher-attendance')){await openPM24(13);const c=$('attClass');if(c)c.value=cls;const yel=$('attYear');if(yel)yel.value=y;if(c)c.dispatchEvent(new Event('change'));}
  };
@@ -978,30 +998,65 @@ document.addEventListener('click',async e=>{
   }
 });
 
+let classReportRequest=0,termExamRequest=0,reportDesignationRequest=0,reportCalendarRequest=0;
+function readReportContext(){
+ return {
+  yearId:String($('reportYear')?.value||''),
+  termId:String($('reportTerm')?.value||''),
+  classId:String($('reportClass')?.value||''),
+  learnerId:String($('reportLearner')?.value||'')
+ };
+}
+function reportContextMatches(context,keys=['yearId','termId','classId','learnerId']){
+ const current=readReportContext();
+ return keys.every(key=>current[key]===context[key]);
+}
+function reportPath(...segments){
+ return `/api/reports/${[sid,...segments].map(value=>encodeURIComponent(String(value))).join('/')}`;
+}
 async function loadClassReportRegister(){
- const c=$('reportClass')?.value,y=$('reportYear')?.value,t=$('reportTerm')?.value;if(!c||!y||!t)return;
- $('reportInfo').textContent='Loading class learners…';
+ const context=readReportContext(),{classId,yearId,termId}=context,request=++classReportRequest;
+ const learnerSelect=$('reportLearner'),rowsHost=$('classReportRows'),tableBody=rowsHost?.querySelector('tbody');
+ if(learnerSelect){learnerSelect.replaceChildren(new Option('Select learner…',''));learnerSelect.value='';}
+ if(rowsHost){
+  rowsHost.dataset.reportClass=classId;
+  rowsHost.dataset.reportYear=yearId;
+  rowsHost.dataset.reportTerm=termId;
+ }
+ if(tableBody)tableBody.innerHTML='<tr><td colspan="5">Select a class to load its learners.</td></tr>';
+ if(!classId||!yearId||!termId){
+  if($('reportInfo'))$('reportInfo').textContent='Select a class, academic year and term to load learners.';
+  return;
+ }
+ if($('reportInfo'))$('reportInfo').textContent='Loading class learners…';
  try{
-   const rows=await api(`/api/reports/${sid}/class/${c}/${y}/${t}/learners`);
-   $('reportLearner').innerHTML='<option value="">Select learner…</option>'+rows.map(x=>`<option value="${x.id}">${esc([x.first_name,x.middle_name,x.last_name].filter(Boolean).join(' '))}</option>`).join('');
-   $('classReportRows').innerHTML=rows.map((x,i)=>`<tr><td>${i+1}</td><td><b>${esc([x.first_name,x.middle_name,x.last_name].filter(Boolean).join(' '))}</b></td><td>${esc(x.admission_no||'')}</td><td>${esc(x.assessment_no||'')}</td><td><button type="button" class="btn mini learner-report" data-learner-id="${x.id}">View</button> <button type="button" class="btn mini secondary learner-report-pdf" data-learner-id="${x.id}">PDF</button></td></tr>`).join('')||'<tr><td colspan="5">No learners in this class.</td></tr>';
-   const status=$('reportInfo'),pdfUrl=`/api/reports/${sid}/class/${c}/${y}/${t}/pdf`;
-   status.textContent=`${rows.length} learner(s) loaded. Preparing class PDF in the background…`;
-   fetchProtectedPdfBlob(pdfUrl).then(()=>{
-     if($('reportClass')?.value===c&&$('reportYear')?.value===y&&$('reportTerm')?.value===t)status.textContent=`${rows.length} learner(s) loaded. Class PDF is ready to open or download.`;
-   }).catch(()=>{
-     if($('reportClass')?.value===c&&$('reportYear')?.value===y&&$('reportTerm')?.value===t)status.textContent=`${rows.length} learner(s) loaded. The PDF will prepare when opened.`;
-   });
- }catch(e){$('reportInfo').textContent=e.message;}
+  const rows=await api(reportPath('class',classId,yearId,termId,'learners'));
+  if(request!==classReportRequest||!reportContextMatches(context,['classId','yearId','termId']))return;
+  if(learnerSelect)learnerSelect.replaceChildren(new Option('Select learner…',''),...rows.map(row=>new Option([row.first_name,row.middle_name,row.last_name].filter(Boolean).join(' '),row.id)));
+  if(tableBody)tableBody.innerHTML=rows.map((row,index)=>`<tr><td>${index+1}</td><td><b>${esc([row.first_name,row.middle_name,row.last_name].filter(Boolean).join(' '))}</b></td><td>${esc(row.admission_no||'')}</td><td>${esc(row.assessment_no||'')}</td><td><button type="button" class="btn mini learner-report" data-learner-id="${esc(row.id)}">View</button> <button type="button" class="btn mini secondary learner-report-pdf" data-learner-id="${esc(row.id)}">PDF</button></td></tr>`).join('')||'<tr><td colspan="5">No learners in this class.</td></tr>';
+  const status=$('reportInfo'),pdfUrl=reportPath('class',classId,yearId,termId,'pdf');
+  if(status)status.textContent=`${rows.length} learner(s) loaded. Preparing class PDF in the background…`;
+  fetchProtectedPdfBlob(pdfUrl).then(()=>{
+   if(request===classReportRequest&&reportContextMatches(context,['classId','yearId','termId'])&&status)status.textContent=`${rows.length} learner(s) loaded. Class PDF is ready to open or download.`;
+  }).catch(()=>{
+   if(request===classReportRequest&&reportContextMatches(context,['classId','yearId','termId'])&&status)status.textContent=`${rows.length} learner(s) loaded. The PDF will prepare when opened.`;
+  });
+ }catch(error){
+  if(request===classReportRequest&&reportContextMatches(context,['classId','yearId','termId'])){
+   if($('reportInfo'))$('reportInfo').textContent=error.message;
+   if(tableBody)tableBody.innerHTML=`<tr><td colspan="5">${esc(error.message)}</td></tr>`;
+  }
+ }
 }
 
 async function loadTermExamBreakdown(){
- const l=$('reportLearner')?.value,y=$('reportYear')?.value,t=$('reportTerm')?.value,box=$('termExamBreakdown'),info=$('termExamBreakdownInfo'),basis=$('termExamBasis');
+ const context=readReportContext(),{learnerId:l,yearId:y,termId:t}=context,request=++termExamRequest,box=$('termExamBreakdown'),info=$('termExamBreakdownInfo'),basis=$('termExamBasis');
  if(!box)return;
  if(!l||!y||!t){box.innerHTML='<div class="notice">Select a learner, academic year and term first.</div>';if(info)info.textContent='';return;}
  if(info)info.textContent='Loading every exam recorded this term…';
  try{
-  const r=await api(`/api/reports/${sid}/term/${l}/${y}/${t}`);
+  const r=await api(reportPath('term',l,y,t));
+  if(request!==termExamRequest||!reportContextMatches(context))return;
   const columns=r.exam_columns||[],subjects=r.subjects||[];
   const bases={DEFAULT_MAIN_EXAMS:'Main exams averaged equally',DEFAULT_ALL_EXAMS:'All available exams averaged equally',SELECTED_EQUAL_AVERAGE:'Selected exams averaged equally',CAT_GROUP_AVERAGE:'Selected exams with CAT group average',CUSTOM_WEIGHTS:'Custom exam weights'};
   if(basis)basis.textContent=bases[r.term_average_basis]||`${columns.length} exam${columns.length===1?'':'s'} captured`;
@@ -1010,7 +1065,7 @@ async function loadTermExamBreakdown(){
   const body=subjects.map(s=>`<tr><td><b>${esc(s.subject_name||'Subject')}</b></td>${columns.map(c=>{const e=entryFor(s,c);const counted=e&&e.counts_toward_average;return `<td${counted?' style="background:#ECFDF3"':''} title="${counted?'Counts toward the term average':'Displayed only; not counted in the term average'}">${e&&e.mark!=null?`<b>${esc(fmtMark(e.mark))}</b> <span class="muted small">/ ${esc(fmtMark(e.max_mark))}</span>`:'—'}</td>`}).join('')}<td><b>${s.average==null?'—':esc(fmtMark(s.average))}</b></td><td><b>${esc(s.grade||'—')}</b></td><td>${s.subject_rank==null?'—':`${s.subject_rank}/${s.subject_rank_total??'—'}`}</td></tr>`).join('');
   box.innerHTML=columns.length?`<table><thead><tr><th>Subject</th>${head}<th>Term avg %</th><th>Grade</th><th>Pos.</th></tr></thead><tbody>${body||`<tr><td colspan="${columns.length+4}">No subjects recorded.</td></tr>`}</tbody></table>`:'<div class="notice">No exams have been configured for this class and term yet.</div>';
   if(info)info.textContent=`${columns.length} exam column(s) · ${r.merit_profile_applied?'saved merit settings applied':'default report-card calculation'}. Green cells count toward the term average.`;
- }catch(e){box.innerHTML=`<div class="notice">${esc(e.message)}</div>`;if(info)info.textContent='';}
+ }catch(e){if(request===termExamRequest&&reportContextMatches(context)){box.innerHTML=`<div class="notice">${esc(e.message)}</div>`;if(info)info.textContent='';}}
 }
 async function setupResultFilters(){
  const y=$('resYear')?.value,t=$('resTerm')?.value;if(!y)return;
@@ -1060,14 +1115,118 @@ async function rebuildResultAssessments(){
  }catch(e){console.warn('Result assessment filter failed:',e.message);}
 }
 
-function reportDesignationContext(){return {learner_id:$('reportLearner').value,academic_year_id:$('reportYear').value,term_id:$('reportTerm').value};}
+function reportDesignationContext(){const context=readReportContext();return {learner_id:context.learnerId,academic_year_id:context.yearId,term_id:context.termId};}
 function fillReportDesignation(r={}){$('rcDesignation').value=r.designation||'AUTO';$('rcDecision').value=r.decision||'AUTO';$('rcAttendance').value=r.attendance_days??'';$('rcOpenDays').value=r.school_open_days??'';$('rcConduct').value=r.conduct||'';$('rcEffort').value=r.effort||'';$('rcTarget').value=r.next_term_target??'';$('rcTeacherComment').value=r.teacher_comment||'';$('rcHeadComment').value=r.headteacher_comment||'';$('rcIntervention').value=r.intervention_plan||'';}
-async function loadReportDesignation(){const c=reportDesignationContext();if(!c.learner_id||!c.academic_year_id||!c.term_id){$('designationInfo').textContent='Select learner, academic year and term first.';return;}try{const r=await api(`/api/reports/${sid}/designation/${c.learner_id}/${c.academic_year_id}/${c.term_id}`);fillReportDesignation(r);$('designationInfo').textContent=Object.keys(r).length?'Saved designation record loaded.':'No saved override: automatic designation will be used.';}catch(e){$('designationInfo').textContent=e.message;}}
-async function saveReportDesignation(){const c=reportDesignationContext();if(!c.learner_id||!c.academic_year_id||!c.term_id){$('designationInfo').textContent='Select learner, academic year and term first.';return;}try{await api(`/api/reports/${sid}/designation`,{method:'PUT',body:{...c,designation:$('rcDesignation').value,decision:$('rcDecision').value,attendance_days:$('rcAttendance').value,school_open_days:$('rcOpenDays').value,conduct:$('rcConduct').value,effort:$('rcEffort').value,next_term_target:$('rcTarget').value,teacher_comment:$('rcTeacherComment').value,headteacher_comment:$('rcHeadComment').value,intervention_plan:$('rcIntervention').value}});clearProtectedPdfCache();$('designationInfo').textContent='Designation and support plan saved. Preview or reopen the report to see it on the A4 card.';}catch(e){$('designationInfo').textContent=e.message;}}
-async function loadReportCalendarInfo(){const y=$('reportYear')?.value,t=$('reportTerm')?.value,box=$('reportCalendarInfo');if(!box||!y||!t){if(box)box.textContent='Select an academic year and term to see the official school closing and next reopening dates on the report.';return;}try{const rows=state.terms[y]||await terms(y,$('reportTerm'));const cur=rows.find(x=>String(x.id)===String(t));const next=rows.find(x=>Number(x.term_no)===Number(cur?.term_no||0)+1);box.innerHTML=`<b>School calendar:</b> ${cur?.name||'Selected term'} closes <b>${cur?.closing_date||'date not set'}</b>${next?.opening_date?` · ${next.name} opens <b>${next.opening_date}</b>`:' · Next reopening date not yet set.'}`;}catch(e){box.textContent=e.message;}}
-async function downloadClassReportPdf(){const c=$('reportClass').value,y=$('reportYear').value,t=$('reportTerm').value;if(!c||!y||!t)return alert('Select class, academic year and term first.');const count=$('classReportRows')?.querySelectorAll('tr').length||state.learners.filter(x=>String(x.class_id)===String(c)).length;$('reportInfo').textContent=`Preparing one PDF containing all ${count||''} learner report cards…`;setBusy($('classReport'),true,'Building class PDF…');try{const blob=await fetchProtectedPdfBlob(`/api/reports/${sid}/class/${c}/${y}/${t}/pdf`);if(!blob.size)throw new Error('The class PDF is empty.');const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=`ZELIMU-CBC-Class-Reports-${y}-${t}.pdf`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);$('reportInfo').textContent=`Downloaded one class PDF containing ${count} learner report${count===1?'':'s'}.`;}catch(e){$('reportInfo').textContent=e.message;alert(e.message);}finally{setBusy($('classReport'),false)}}
-async function openClassReportPdf(){const c=$('reportClass').value,y=$('reportYear').value,t=$('reportTerm').value;if(!c||!y||!t)return alert('Select class, academic year and term first.');await openProtectedPdf(`/api/reports/${sid}/class/${c}/${y}/${t}/pdf`);}
-function wireReportButtons(){safeOn('reportClass','change',loadClassReportRegister);safeOn('reportYear','change',async()=>{await terms($('reportYear').value,$('reportTerm'));await loadReportCalendarInfo();loadClassReportRegister();if($('reportLearner').value)loadTermExamBreakdown();});safeOn('reportTerm','change',async()=>{await loadReportCalendarInfo();await loadClassReportRegister();const l=$('reportLearner').value,y=$('reportYear').value,t=$('reportTerm').value;if(l&&y&&t){fetchProtectedPdfBlob(`/api/reports/${sid}/term/${l}/${y}/${t}/pdf`).catch(()=>{});loadTermExamBreakdown();}});safeOn('reportLearner','change',async()=>{await loadReportDesignation();loadTermExamBreakdown();const l=$('reportLearner').value,y=$('reportYear').value,t=$('reportTerm').value;if(l&&y&&t){clearTimeout(window._reportPrefetchTimer);window._reportPrefetchTimer=setTimeout(()=>{fetchProtectedPdfBlob(`/api/reports/${sid}/term/${l}/${y}/${t}/pdf`).catch(()=>{});},120);}});safeOn('loadTermExamBreakdown','click',loadTermExamBreakdown);safeOn('loadReportDesignation','click',loadReportDesignation);safeOn('saveReportDesignation','click',saveReportDesignation);safeOn('termReport','click',async()=>{const l=$('reportLearner').value,y=$('reportYear').value,t=$('reportTerm').value;if(!l||!y||!t)return alert('Select learner, academic year and term first.');const b=$('termReport');setBusy(b,true,'Opening report…');try{await openProtectedPdf(`/api/reports/${sid}/term/${l}/${y}/${t}/pdf`);}catch(e){alert(e.message);}finally{setBusy(b,false);}});safeOn('termReportPreview','click',async()=>{const l=$('reportLearner').value,y=$('reportYear').value,t=$('reportTerm').value;if(!l||!y||!t)return alert('Select learner, academic year and term first.');if(window._reportPreviewBusy)return;window._reportPreviewBusy=true;const b=$('termReportPreview');setBusy(b,true,'Loading preview…');try{const blob=await fetchProtectedPdfBlob(`/api/reports/${sid}/term/${l}/${y}/${t}/pdf`);if(!blob.size)throw new Error('The report preview PDF was empty.');if(window._reportPreviewUrl)URL.revokeObjectURL(window._reportPreviewUrl);window._reportPreviewUrl=URL.createObjectURL(blob);$('reportPreview').src=window._reportPreviewUrl;$('reportInfo').textContent='Report card PDF loaded for viewing. You can now print or save it from the preview.';}catch(e){alert(e.message);}finally{window._reportPreviewBusy=false;setBusy(b,false);}});safeOn('annualReport','click',async()=>{const l=$('reportLearner').value,y=$('reportYear').value;if(!l||!y)return alert('Select learner and academic year first.');const b=$('annualReport');setBusy(b,true,'Opening annual report…');try{await openProtectedPdf(`/api/reports/${sid}/year/${l}/${y}/pdf`);}catch(e){alert(e.message);}finally{setBusy(b,false);}});safeOn('classReport','click',downloadClassReportPdf);safeOn('classReportPrint','click',openClassReportPdf);}
+async function loadReportDesignation(){
+ const context=readReportContext(),request=++reportDesignationRequest,c=reportDesignationContext();
+ if(!c.learner_id||!c.academic_year_id||!c.term_id){$('designationInfo').textContent='Select learner, academic year and term first.';return;}
+ try{
+  const result=await api(reportPath('designation',c.learner_id,c.academic_year_id,c.term_id));
+  if(request!==reportDesignationRequest||!reportContextMatches(context))return;
+  fillReportDesignation(result);
+  $('designationInfo').textContent=Object.keys(result).length?'Saved designation record loaded.':'No saved override: automatic designation will be used.';
+ }catch(error){if(request===reportDesignationRequest&&reportContextMatches(context))$('designationInfo').textContent=error.message;}
+}
+async function saveReportDesignation(){
+ const context=readReportContext(),c=reportDesignationContext();
+ if(!c.learner_id||!c.academic_year_id||!c.term_id){$('designationInfo').textContent='Select learner, academic year and term first.';return;}
+ try{
+  await api(reportPath('designation'),{method:'PUT',body:{...c,designation:$('rcDesignation').value,decision:$('rcDecision').value,attendance_days:$('rcAttendance').value,school_open_days:$('rcOpenDays').value,conduct:$('rcConduct').value,effort:$('rcEffort').value,next_term_target:$('rcTarget').value,teacher_comment:$('rcTeacherComment').value,headteacher_comment:$('rcHeadComment').value,intervention_plan:$('rcIntervention').value}});
+  clearProtectedPdfCache();
+  if(reportContextMatches(context))$('designationInfo').textContent='Designation and support plan saved. Preview or reopen the report to see it on the A4 card.';
+ }catch(error){if(reportContextMatches(context))$('designationInfo').textContent=error.message;}
+}
+async function loadReportCalendarInfo(){
+ const context=readReportContext(),{yearId:y,termId:t}=context,request=++reportCalendarRequest,box=$('reportCalendarInfo');
+ if(!box||!y||!t){if(box)box.textContent='Select an academic year and term to see the official school closing and next reopening dates on the report.';return;}
+ try{
+  const rows=state.terms[y]||await terms(y,$('reportTerm'));
+  if(request!==reportCalendarRequest||!reportContextMatches(context,['yearId','termId']))return;
+  const current=rows.find(item=>String(item.id)===String(t)),next=rows.find(item=>Number(item.term_no)===Number(current?.term_no||0)+1);
+  box.innerHTML=`<b>School calendar:</b> ${current?.name||'Selected term'} closes <b>${current?.closing_date||'date not set'}</b>${next?.opening_date?` · ${next.name} opens <b>${next.opening_date}</b>`:' · Next reopening date not yet set.'}`;
+ }catch(error){if(request===reportCalendarRequest&&reportContextMatches(context,['yearId','termId']))box.textContent=error.message;}
+}
+async function downloadClassReportPdf(){
+ const context=readReportContext(),{classId,yearId,termId}=context;
+ if(!classId||!yearId||!termId)return alert('Select class, academic year and term first.');
+ const count=$('classReportRows')?.querySelectorAll('.learner-report').length||0;
+ $('reportInfo').textContent=`Preparing one PDF containing all ${count||''} learner report cards…`;
+ setBusy($('classReport'),true,'Building class PDF…');
+ try{
+  const blob=await fetchProtectedPdfBlob(reportPath('class',classId,yearId,termId,'pdf'));
+  if(!blob.size)throw new Error('The class PDF is empty.');
+  const url=URL.createObjectURL(blob),link=document.createElement('a');
+  link.href=url;link.download=`ZELIMU-CBC-Class-Reports-${yearId}-${termId}.pdf`;
+  document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+  if(reportContextMatches(context,['classId','yearId','termId']))$('reportInfo').textContent=`Downloaded one class PDF containing ${count} learner report${count===1?'':'s'}.`;
+ }catch(error){$('reportInfo').textContent=error.message;alert(error.message);}
+ finally{setBusy($('classReport'),false);}
+}
+async function openClassReportPdf(){
+ const {classId,yearId,termId}=readReportContext();
+ if(!classId||!yearId||!termId)return alert('Select class, academic year and term first.');
+ await openProtectedPdf(reportPath('class',classId,yearId,termId,'pdf'));
+}
+async function refreshReportsForPeriod(event){
+ const context=readReportContext(),detail=event.detail||{};
+ if(context.yearId!==String(detail.yearId||'')||context.termId!==String(detail.termId||''))return;
+ await Promise.all([loadReportCalendarInfo(),loadClassReportRegister()]);
+ const updated=readReportContext();
+ if(updated.learnerId)await Promise.all([loadReportDesignation(),loadTermExamBreakdown()]);
+}
+function wireReportButtons(){
+ safeOn('reportClass','change',loadClassReportRegister);
+ safeOn('reportLearner','change',()=>{
+  const context=readReportContext();
+  clearTimeout(window._reportPrefetchTimer);
+  loadReportDesignation();
+  loadTermExamBreakdown();
+  if(context.learnerId&&context.yearId&&context.termId){
+   window._reportPrefetchTimer=setTimeout(()=>{
+    if(reportContextMatches(context))fetchProtectedPdfBlob(reportPath('term',context.learnerId,context.yearId,context.termId,'pdf')).catch(()=>{});
+   },120);
+  }
+ });
+ safeOn('loadTermExamBreakdown','click',loadTermExamBreakdown);
+ safeOn('loadReportDesignation','click',loadReportDesignation);
+ safeOn('saveReportDesignation','click',saveReportDesignation);
+ safeOn('termReport','click',async()=>{
+  const context=readReportContext();
+  if(!context.learnerId||!context.yearId||!context.termId)return alert('Select learner, academic year and term first.');
+  const button=$('termReport');setBusy(button,true,'Opening report…');
+  try{await openProtectedPdf(reportPath('term',context.learnerId,context.yearId,context.termId,'pdf'));}
+  catch(error){alert(error.message);}
+  finally{setBusy(button,false);}
+ });
+ safeOn('termReportPreview','click',async()=>{
+  const context=readReportContext();
+  if(!context.learnerId||!context.yearId||!context.termId)return alert('Select learner, academic year and term first.');
+  if(window._reportPreviewBusy)return;
+  window._reportPreviewBusy=true;
+  const button=$('termReportPreview');setBusy(button,true,'Loading preview…');
+  try{
+   const blob=await fetchProtectedPdfBlob(reportPath('term',context.learnerId,context.yearId,context.termId,'pdf'));
+   if(!blob.size)throw new Error('The report preview PDF was empty.');
+   if(!reportContextMatches(context))return;
+   if(window._reportPreviewUrl)URL.revokeObjectURL(window._reportPreviewUrl);
+   window._reportPreviewUrl=URL.createObjectURL(blob);
+   $('reportPreview').src=window._reportPreviewUrl;
+   $('reportInfo').textContent='Report card PDF loaded for viewing. You can now print or save it from the preview.';
+  }catch(error){alert(error.message);}
+  finally{window._reportPreviewBusy=false;setBusy(button,false);}
+ });
+ safeOn('annualReport','click',async()=>{
+  const context=readReportContext();
+  if(!context.learnerId||!context.yearId)return alert('Select learner and academic year first.');
+  const button=$('annualReport');setBusy(button,true,'Opening annual report…');
+  try{await openProtectedPdf(reportPath('year',context.learnerId,context.yearId,'pdf'));}
+  catch(error){alert(error.message);}
+  finally{setBusy(button,false);}
+ });
+ safeOn('classReport','click',downloadClassReportPdf);
+ safeOn('classReportPrint','click',openClassReportPdf);
+ window.addEventListener('zelimu:academic-period-updated',refreshReportsForPeriod);
+}
 function wireWorkspaceBackButtons(){safeOn('teacherMarkingBack','click',()=>{if(typeof window.zelimuOpenAssessmentHub==='function')window.zelimuOpenAssessmentHub();else showSection('assess');});}
 function wirePeopleForms(){
  safeOn('teacherForm','submit',async e=>{
@@ -1414,7 +1573,22 @@ safeOn('openResultsPublishing','click',()=>showSection('publishResults'));
 safeOn('returnToMarkControl','click',()=>showSection('markControl'));
 safeOn('openConfigurableMerit','click',()=>{if(typeof window.zelimuOpenAssessmentModule==='function')window.zelimuOpenAssessmentModule('analytics');else showSection('analytics');document.querySelector('#analytics [data-za-tool="merit"]')?.click();});
 safeOn('openMeritAnalyticsFromSetup','click',()=>{if(typeof window.zelimuOpenAssessmentModule==='function')window.zelimuOpenAssessmentModule('analytics');else showSection('analytics');document.querySelector('#analytics [data-za-tool="merit"]')?.click();});
-function wireDynamicButtons(){safeOn('peopleOpenClassLists','click',()=>showSection('classLists'));safeOn('peopleOpenAssignments','click',()=>showSection('assign'));safeOn('loadResults','click',loadResults);safeOn('generateMerit','click',generateMerit);safeOn('meritPdf','click',()=>{const y=$('mYear').value,t=$('mTerm').value,c=$('mClass').value,a=$('mAssessment')?.value;if(!y||!t||!c)return alert('Select academic year, term and class first.');const qs=new URLSearchParams({academic_year_id:y,term_id:t,class_id:c});if(a)qs.set('assessment_id',a);openProtectedPdf(`/api/merit/${sid}/pdf?${qs.toString()}`).catch(e=>alert(e.message));});safeOn('profileClose','click',()=>{$('profileModal').classList.remove('open');$('profileModal').setAttribute('aria-hidden','true');});safeOn('classes','click',async e=>{const b=e.target.closest('.class-open,.class-delete');if(!b)return;const id=b.dataset.classId;if(b.classList.contains('class-open')){showSection('people');if($('learnerFilterClass')){$('learnerFilterClass').value=id;renderLearners();}}else{if(!confirm(`Remove class ${b.dataset.className||''}?`))return;try{await api(`/api/people/${sid}/classes/${id}`,{method:'DELETE'});await load();}catch(x){alert(x.message);}}});safeOn('teachers','click',e=>{const b=e.target.closest('[data-teacher-id]');if(!b)return;const id=b.dataset.teacherId;const t=state.teachers.find(x=>String(x.id)===String(id));if(!t)return;['aTeacher','ctTeacher','accountTeacher','leadershipTeacher'].forEach(k=>{const el=$(k);if(el){el.value=id;el.dispatchEvent(new Event('change',{bubbles:true}));}});showSection('assign');$('assignmentTeacherFilter').value=id;renderAssignments();$('assignmentSummary').textContent=`Teacher selected: ${t.first_name||''} ${t.last_name||''}. Assignment, class-teacher and account controls are ready below.`;window.scrollTo({top:document.getElementById('assign')?.offsetTop||0,behavior:'smooth'});});safeOn('classTeachers','click',e=>{const b=e.target.closest('.class-teacher-select');if(!b)return;const t=b.dataset.teacherId,c=b.dataset.classId;if($('ctTeacher'))$('ctTeacher').value=t;if($('ctClass'))$('ctClass').value=c;showSection('assign');window.scrollTo({top:document.getElementById('assign')?.offsetTop||0,behavior:'smooth'});});safeOn('learners','click',async e=>{const b=e.target.closest('[data-learner-id]');if(!b)return;const id=b.dataset.learnerId;if(e.target.closest('.learner-remove')){if(!['SCHOOL_ADMIN','ADMIN','CLASS_TEACHER','SENIOR_TEACHER'].includes(user.role))return;const l=state.learners.find(x=>String(x.id)===String(id));const reason=prompt(`Reason for removing ${l?[l.first_name,l.last_name].filter(Boolean).join(' '):'this learner'} from class:`);if(reason===null)return;if(!reason.trim())return alert('A reason is required.');try{await api(`/api/people/${sid}/learners/${id}/remove-from-class`,{method:'POST',body:{academic_year_id:$('learnerFilterYear').value,reason}});await load();alert('Learner removed from class. Historical records remain preserved.');}catch(x){alert(x.message);}}else openLearner(id);});safeOn('classReportRows','click',e=>{const pdf=e.target.closest('.learner-report-pdf');if(pdf){const l=pdf.dataset.learnerId,y=$('reportYear').value,t=$('reportTerm').value;if(l&&y&&t)openProtectedPdf(`/api/reports/${sid}/term/${l}/${y}/${t}/pdf`).catch(x=>alert(x.message));return;}const b=e.target.closest('.learner-report');if(!b)return;$('reportLearner').value=b.dataset.learnerId;showSection('reports');});}
+function wireDynamicButtons(){safeOn('peopleOpenClassLists','click',()=>showSection('classLists'));safeOn('peopleOpenAssignments','click',()=>showSection('assign'));safeOn('loadResults','click',loadResults);safeOn('generateMerit','click',generateMerit);safeOn('meritPdf','click',()=>{const y=$('mYear').value,t=$('mTerm').value,c=$('mClass').value,a=$('mAssessment')?.value;if(!y||!t||!c)return alert('Select academic year, term and class first.');const qs=new URLSearchParams({academic_year_id:y,term_id:t,class_id:c});if(a)qs.set('assessment_id',a);openProtectedPdf(`/api/merit/${sid}/pdf?${qs.toString()}`).catch(e=>alert(e.message));});safeOn('profileClose','click',()=>{$('profileModal').classList.remove('open');$('profileModal').setAttribute('aria-hidden','true');});safeOn('classes','click',async e=>{const b=e.target.closest('.class-open,.class-delete');if(!b)return;const id=b.dataset.classId;if(b.classList.contains('class-open')){showSection('people');if($('learnerFilterClass')){$('learnerFilterClass').value=id;renderLearners();}}else{if(!confirm(`Remove class ${b.dataset.className||''}?`))return;try{await api(`/api/people/${sid}/classes/${id}`,{method:'DELETE'});await load();}catch(x){alert(x.message);}}});safeOn('teachers','click',e=>{const b=e.target.closest('[data-teacher-id]');if(!b)return;const id=b.dataset.teacherId;const t=state.teachers.find(x=>String(x.id)===String(id));if(!t)return;['aTeacher','ctTeacher','accountTeacher','leadershipTeacher'].forEach(k=>{const el=$(k);if(el){el.value=id;el.dispatchEvent(new Event('change',{bubbles:true}));}});showSection('assign');$('assignmentTeacherFilter').value=id;renderAssignments();$('assignmentSummary').textContent=`Teacher selected: ${t.first_name||''} ${t.last_name||''}. Assignment, class-teacher and account controls are ready below.`;window.scrollTo({top:document.getElementById('assign')?.offsetTop||0,behavior:'smooth'});});safeOn('classTeachers','click',e=>{const b=e.target.closest('.class-teacher-select');if(!b)return;const t=b.dataset.teacherId,c=b.dataset.classId;if($('ctTeacher'))$('ctTeacher').value=t;if($('ctClass'))$('ctClass').value=c;showSection('assign');window.scrollTo({top:document.getElementById('assign')?.offsetTop||0,behavior:'smooth'});});safeOn('learners','click',async e=>{const b=e.target.closest('[data-learner-id]');if(!b)return;const id=b.dataset.learnerId;if(e.target.closest('.learner-remove')){if(!['SCHOOL_ADMIN','ADMIN','CLASS_TEACHER','SENIOR_TEACHER'].includes(user.role))return;const l=state.learners.find(x=>String(x.id)===String(id));const reason=prompt(`Reason for removing ${l?[l.first_name,l.last_name].filter(Boolean).join(' '):'this learner'} from class:`);if(reason===null)return;if(!reason.trim())return alert('A reason is required.');try{await api(`/api/people/${sid}/learners/${id}/remove-from-class`,{method:'POST',body:{academic_year_id:$('learnerFilterYear').value,reason}});await load();alert('Learner removed from class. Historical records remain preserved.');}catch(x){alert(x.message);}}else openLearner(id);});safeOn('classReportRows','click',e=>{
+ const button=e.target.closest('.learner-report,.learner-report-pdf');if(!button)return;
+ const context=readReportContext(),rows=$('classReportRows');
+ if(!rows||rows.dataset.reportClass!==context.classId||rows.dataset.reportYear!==context.yearId||rows.dataset.reportTerm!==context.termId)return;
+ const learnerId=String(button.dataset.learnerId||'');
+ if(!learnerId||![...$('reportLearner').options].some(option=>String(option.value)===learnerId))return;
+ $('reportLearner').value=learnerId;
+ if(button.classList.contains('learner-report-pdf')){
+  const selected=readReportContext();
+  openProtectedPdf(reportPath('term',selected.learnerId,selected.yearId,selected.termId,'pdf')).catch(error=>alert(error.message));
+  $('reportLearner').dispatchEvent(new Event('change',{bubbles:true}));
+  return;
+ }
+ $('reportLearner').dispatchEvent(new Event('change',{bubbles:true}));
+ showSection('reports');
+});}
 const protectedPdfCache=new Map();
 function clearProtectedPdfCache(){protectedPdfCache.clear();}
 window.clearProtectedPdfCache=clearProtectedPdfCache;
