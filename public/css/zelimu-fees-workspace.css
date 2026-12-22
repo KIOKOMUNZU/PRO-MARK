@@ -46,13 +46,13 @@
 
 /* Tables and class groups across the portal: dark writing on light rows
    (replaces the old dark navy rows with pale writing). */
-body main.page #zelimuWorkspaceDisplay table:not(.merit-sheet):not(.zrc-table):not(.zrc-matrix) tbody td{background:#fff!important;color:#12301f!important}
-body main.page #zelimuWorkspaceDisplay table:not(.merit-sheet):not(.zrc-table):not(.zrc-matrix) tbody tr:nth-child(even)>td{background:#f1f8f3!important}
-.record-class-group{background:#fff;border:1px solid #cfe4d6}
-.record-class-group>summary{color:#12301f;background:#eef7f1}
-.record-class-group>summary::marker{color:#17643b}
-.record-class-group>summary span{color:#33503f}
-.record-class-group[open]>summary{background:#e2f1e7;border-bottom:1px solid #cfe4d6}
+#pm24Data.sfw table:not(.merit-sheet):not(.zrc-table):not(.zrc-matrix) tbody td{background:#fff!important;color:#12301f!important}
+#pm24Data.sfw table:not(.merit-sheet):not(.zrc-table):not(.zrc-matrix) tbody tr:nth-child(even)>td{background:#f1f8f3!important}
+#pm24Data.sfw .record-class-group{background:#fff;border:1px solid #cfe4d6}
+#pm24Data.sfw .record-class-group>summary{color:#12301f;background:#eef7f1}
+#pm24Data.sfw .record-class-group>summary::marker{color:#17643b}
+#pm24Data.sfw .record-class-group>summary span{color:#33503f}
+#pm24Data.sfw .record-class-group[open]>summary{background:#e2f1e7;border-bottom:1px solid #cfe4d6}
 
 .sfw-tab,.sfw-action{transition:none}
 .sfw-row-actions .btn{padding:7px 10px;font-size:.78rem;min-height:0}

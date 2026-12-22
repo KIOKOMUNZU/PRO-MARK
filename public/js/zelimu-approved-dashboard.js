@@ -532,6 +532,7 @@ function make(){
   const load=async()=>{
    if(teacherRole)return;
    if(loading){queued=true;return;}
+   if($('z7TermSelect')?.disabled){queued=true;return;}
    loading=true;queued=false;
    setDashboardBusy(true);
    const live=$('z7LiveStatus'),refreshButton=$('z7Refresh');
@@ -564,6 +565,10 @@ function make(){
     request(`/api/documents/${sid}/announcements`)
    ];
    const results=await Promise.allSettled(requests);
+   if(year!==String($('z7YearSelect')?.value||'')||term!==String($('z7TermSelect')?.value||'')){
+    queued=true;
+    return;
+   }
    const resultAt=index=>results[index].status==='fulfilled'?results[index].value:null;
    const errorAt=index=>results[index].status==='rejected'?results[index].reason:null;
    const failures=results.filter(item=>item.status==='rejected');

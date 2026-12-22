@@ -8,12 +8,14 @@ const dashboardLogic=fs.readFileSync(path.join(__dirname,'../public/js/dashboard
 const dashboardLifecycle=fs.readFileSync(path.join(__dirname,'../public/js/dashboard/16-dashboard.js'),'utf8');
 const assessmentHub=fs.readFileSync(path.join(__dirname,'../public/js/dashboard/12-dashboard.js'),'utf8');
 const approvedDashboard=fs.readFileSync(path.join(__dirname,'../public/js/zelimu-approved-dashboard.js'),'utf8');
+const dashboardStartup=fs.readFileSync(path.join(__dirname,'../public/js/zelimu-gold-theme.js'),'utf8');
 const peopleRoutes=fs.readFileSync(path.join(__dirname,'../backend/routes/people.js'),'utf8');
 const assessmentRoutes=fs.readFileSync(path.join(__dirname,'../backend/routes/assessments.js'),'utf8');
 const financeRoutes=fs.readFileSync(path.join(__dirname,'../backend/routes/finance.js'),'utf8');
 const portalStyles=fs.readFileSync(path.join(__dirname,'../public/css/zelimu-approved-dashboard.css'),'utf8');
 const lateModuleStyles=fs.readFileSync(path.join(__dirname,'../public/css/dashboard/16-zaV5Styles.css'),'utf8');
 const appStyles=fs.readFileSync(path.join(__dirname,'../public/css/app.css'),'utf8');
+const feesStyles=fs.readFileSync(path.join(__dirname,'../public/css/zelimu-fees-workspace.css'),'utf8');
 
 test('the approved portal stylesheet follows dashboard and module-specific styles',()=>{
   const moduleStyles=dashboard.indexOf('/css/assessment-hub.css');
@@ -111,7 +113,9 @@ test('class teacher assignments show their class and can be reassigned',()=>{
 
 test('dashboard loads the instant academic period and opens modules as full-screen workspaces',()=>{
   const modernStyles=fs.readFileSync(path.join(__dirname,'../public/css/zelimu-dashboard-modern.css'),'utf8');
-  assert.match(dashboard,/\/js\/zelimu-instant-period\.js\?v=20261208-period2/);
+  assert.match(dashboard,/\/js\/zelimu-instant-period\.js\?v=20261222-stable-period1/);
+  assert.doesNotMatch(dashboardStartup,/zelimu-instant-period/);
+  assert.doesNotMatch(dashboardStartup,/zelimu-official-theme|zelimu-clear-text/);
   assert.match(dashboard,/function enterZelimuModuleView\(\)[\s\S]*document\.body\?\.classList\.add\('z7-module-open'\)/);
   assert.match(approvedDashboard,/id="z7PeriodSummary"[^>]*role="status"/);
   assert.match(approvedDashboard,/Selected: \$\{year\} · \$\{term\}/);
@@ -145,8 +149,8 @@ test('dashboard API requests time out instead of holding startup indefinitely',(
   assert.match(dashboardLogic,/Request timed out after 20 seconds:/);
   assert.match(approvedDashboard,/signal:AbortSignal\.timeout\(20000\)/);
   assert.match(approvedDashboard,/finally\{[\s\S]*setDashboardBusy\(false\)[\s\S]*loading=false/);
-  assert.match(dashboard,/zelimu-approved-dashboard\.js\?v=20261222-period-pipeline2/);
-  assert.match(dashboard,/02-dashboard\.js\?v=20261222-report-card-lean-ui1/);
+  assert.match(dashboard,/zelimu-approved-dashboard\.js\?v=20261222-stable-period1/);
+  assert.match(dashboard,/02-dashboard\.js\?v=20261222-stable-period1/);
 });
 
 test('year changes refresh promptly and ignore stale term requests',()=>{
@@ -156,6 +160,9 @@ test('year changes refresh promptly and ignore stale term requests',()=>{
   assert.ok(periodReady>=0&&rosterRefresh>periodReady);
   assert.match(dashboardLogic,/let academicPeriodRequest=0/);
   assert.match(dashboardLogic,/if\(request!==academicPeriodRequest\)return/);
+  assert.match(dashboardLogic,/localStorage\.getItem\(`z_period_\$\{sid\}`\)/);
+  assert.match(approvedDashboard,/if\(\$\('z7TermSelect'\)\?\.disabled\)\{queued=true;return;\}/);
+  assert.match(approvedDashboard,/year!==String\(\$\('z7YearSelect'\)\?\.value\|\|''\)\|\|term!==String\(\$\('z7TermSelect'\)\?\.value\|\|''\)/);
 });
 
 test('global academic-period changes synchronize Report Cards without re-emitting internal changes',()=>{
@@ -246,4 +253,10 @@ test('the command centre uses crisp readable type and softened panel surfaces',(
 test('communication history, terms and parent lists load independently',()=>{
   assert.match(dashboard,/await Promise\.all\(\[loadTerms\(\),loadParents\(\),loadHistory\(\)\]\)/);
   assert.match(dashboard,/Unable to load academic terms:/);
+});
+
+test('fees-only styling does not override academic workspace tables or history groups',()=>{
+  assert.match(feesStyles,/#pm24Data\.sfw table:not\(\.merit-sheet\):not\(\.zrc-table\):not\(\.zrc-matrix\) tbody td/);
+  assert.match(feesStyles,/#pm24Data\.sfw \.record-class-group>summary/);
+  assert.doesNotMatch(feesStyles,/body main\.page #zelimuWorkspaceDisplay table|(?<!#pm24Data\.sfw )\.record-class-group\{/);
 });

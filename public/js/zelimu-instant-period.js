@@ -25,14 +25,25 @@
     return terms.find(isOn) || terms.find(function (r) { return inside(r, today); }) ||
       started[started.length - 1] || terms[0] || null;
   }
-  if (typeof module !== 'undefined' && module.exports) { module.exports = { pickYear: pickYear, pickTerm: pickTerm }; return; }
+  function chooseYear(years, preferredId, today) {
+    years = years || [];
+    return years.find(function (r) { return String(r.id) === String(preferredId || ''); }) || pickYear(years, today);
+  }
+  function chooseTerm(terms, preferredId, today) {
+    terms = terms || [];
+    return terms.find(function (r) { return String(r.id) === String(preferredId || ''); }) || pickTerm(terms, today);
+  }
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = { pickYear: pickYear, pickTerm: pickTerm, chooseYear: chooseYear, chooseTerm: chooseTerm };
+    return;
+  }
 
   var doc = root.document, $ = function (id) { return doc.getElementById(id); };
   var user = {}; try { user = JSON.parse(localStorage.getItem('user') || '{}'); } catch (e) {}
   var sid = new URLSearchParams(location.search).get('school_id') || user.school_id;
   var token = localStorage.getItem('token') || '';
   if (!sid || !token) return;
-  var key = 'z_period_' + sid, want = null, userChose = false, applied = false, ticks = 0;
+  var key = 'z_period_' + sid, want = null, pendingPeriod = null, userChose = false, applied = false, ticks = 0;
 
   function fill(select, rows, label, value, first) {
     if (!select || !rows.length) return;
@@ -47,7 +58,7 @@
     select.disabled = false;
   }
   function show() {
-    if (!want || userChose) return;
+    if (!want || !Array.isArray(want.years) || !Array.isArray(want.terms) || userChose) return;
     fill($('z7YearSelect'), want.years, function (r) { return r.year_label; }, want.yearId, 'Academic year');
     fill($('z7TermSelect'), want.terms, function (r) { return r.name || 'Term ' + (r.term_no || ''); }, want.termId, 'Current term');
   }
@@ -58,7 +69,20 @@
     if (!src || ![].some.call(src.options, function (o) { return o.value === String(want.yearId); })) return;
     applied = true;
     root.dispatchEvent(new CustomEvent('zelimu:academic-period-change', { detail: { yearId: String(want.yearId), termId: String(want.termId || '') } }));
-    var again = $('z7Refresh'); if (again) setTimeout(function () { again.click(); }, 150);
+  }
+  function rememberPeriod(detail) {
+    var yearId = String(detail && detail.yearId || ''), termId = String(detail && detail.termId || '');
+    if (!yearId) return;
+    pendingPeriod = { yearId: yearId, termId: termId };
+    if (!want || !Array.isArray(want.years)) return;
+    want.yearId = yearId;
+    want.termId = termId;
+    if (Array.isArray(detail.terms)) {
+      want.terms = detail.terms.map(function (row) {
+        return { id: row.id, name: row.name, term_no: row.term_no, status: row.status };
+      });
+    }
+    try { localStorage.setItem(key, JSON.stringify(want)); } catch (e) {}
   }
   function get(path) {
     return fetch(path, { cache: 'no-store', headers: { Authorization: 'Bearer ' + token } })
@@ -67,8 +91,12 @@
 
   try { want = JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { want = null; }
   show();
-  ['z7YearSelect', 'z7TermSelect'].forEach(function (id) {
-    var el = $(id); if (el) el.addEventListener('change', function (ev) { if (ev.isTrusted) userChose = true; });
+  root.addEventListener('zelimu:academic-period-change', function (event) {
+    userChose = true;
+    rememberPeriod(event.detail || {});
+  });
+  root.addEventListener('zelimu:academic-period-updated', function (event) {
+    rememberPeriod(event.detail || {});
   });
   var timer = setInterval(function () {
     ticks++; show(); applyEverywhere();
@@ -78,9 +106,11 @@
   var now = new Date(), today = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-');
   var base = '/api/school/' + encodeURIComponent(sid);
   get(base + '/academic-years').then(function (years) {
-    var year = pickYear(years, today); if (!year) return;
+    var preference = pendingPeriod || want || {};
+    var year = chooseYear(years, preference.yearId, today); if (!year) return;
     return get(base + '/terms/' + encodeURIComponent(year.id)).then(function (terms) {
-      var term = pickTerm(terms, today);
+      var preferredTerm = String(preference.yearId || '') === String(year.id) ? preference.termId : '';
+      var term = chooseTerm(terms, preferredTerm, today);
       var fresh = {
         years: years.map(function (r) { return { id: r.id, year_label: r.year_label, status: r.status }; }),
         terms: terms.map(function (r) { return { id: r.id, name: r.name, term_no: r.term_no, status: r.status }; }),

@@ -32,7 +32,8 @@ function opts(el,arr,label,empty='Select…'){if(!el)return;el.innerHTML='';if(!
 function academicYearQuery(yearId){return yearId?`?academic_year_id=${encodeURIComponent(yearId)}`:'';}
 async function terms(yearId,el,keepBlank=false,emptyLabel){if(!yearId){if(el)el.innerHTML=`<option value="">${emptyLabel||'Select term…'}</option>`;return [];}const previous=el?.value||'';const raw=await api(`/api/school/${sid}/terms/${yearId}`);const r=Array.isArray(raw)?raw:(Array.isArray(raw?.terms)?raw.terms:[]);state.terms[yearId]=r;if(el){opts(el,r,x=>x?.name||`Term ${x?.term_no||''}`,emptyLabel);if(previous&&r.some(x=>String(x.id)===String(previous)))el.value=previous;else if(r.length&&!keepBlank)el.value=r[0].id;} if(el?.id==='dateTerm')syncCalendarDates(r,el.value); return r;}
 function syncCalendarDates(rows,termId){const t=(rows||[]).find(x=>String(x.id)===String(termId));if(!t)return;if($('openingDate'))$('openingDate').value=t.opening_date||t.start_date||'';if($('closingDate'))$('closingDate').value=t.closing_date||t.end_date||'';if($('reopeningDate'))$('reopeningDate').value=t.reopening_date||'';}
-const state={schoolId:sid,years:[],terms:{},levels:[],classes:[],subjects:[],teachers:[],learners:[],assignments:[],classTeacherAssignments:[],resources:[]};let markSaveTimer=null;
+function storedAcademicPeriod(){try{const period=JSON.parse(localStorage.getItem(`z_period_${sid}`)||'null');return period?.yearId?{yearId:String(period.yearId),termId:String(period.termId||'')}:null;}catch{return null;}}
+const state={schoolId:sid,years:[],terms:{},levels:[],classes:[],subjects:[],teachers:[],learners:[],assignments:[],classTeacherAssignments:[],resources:[],academicPeriod:storedAcademicPeriod()};let markSaveTimer=null;
 const globalPeriodPairs=[
  ['markYear','markTerm'],['asYear','asTerm'],['resYear','resTerm'],['mcYear','mcTerm'],
  ['pubYear','pubTerm'],['anYear','anTerm'],['aYear','aTerm'],['ctYear','ctTerm'],
@@ -261,7 +262,8 @@ async function load(){applyRoleView();if(isPlatformOwner){try{const ss=await api
 const loadAllSchoolData=load;
 load=async function(){
  await loadAllSchoolData();
- if(state.academicPeriod?.yearId)await refreshAcademicYearRoster(state.academicPeriod.yearId);
+ if(state.academicPeriod?.yearId&&state.years.some(year=>String(year.id)===state.academicPeriod.yearId))await refreshAcademicYearRoster(state.academicPeriod.yearId);
+ else if(state.academicPeriod?.yearId){delete state.academicPeriod;renderAssignments();}
 };
 function renderTeachers(list){const q=($('teacherSearch').value||'').toLowerCase();const rows=list.filter(x=>`${x.staff_no} ${x.first_name} ${x.last_name} ${x.email||''} ${x.account_roles||''}`.toLowerCase().includes(q));$('teachers').innerHTML=rows.map(x=>`<button type="button" class="item person-card" data-teacher-id="${x.id}"><span class="avatar">${(x.first_name||'?')[0]}${(x.last_name||'')[0]}</span><span style="flex:1"><b>${esc(x.first_name||'')} ${esc(x.last_name||'')}</b><br><span class="muted small">${esc(x.staff_no||'')} · ${esc(x.email||'No email')}</span><br><span class="pill">${esc(x.account_roles||'NO LOGIN ROLE')} · Mark Entry: ${x.mark_entry_enabled?'ON':'OFF'}</span></span></button>`).join('')||'<div class="notice">No teachers match the search.</div>'}
 function renderLearnerFilters(){
