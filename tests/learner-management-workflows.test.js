@@ -162,6 +162,17 @@ test('learner directory renders separate non-nested actions and keeps unassigned
  assert.doesNotMatch(dashboard,/Promise\.allSettled\(\[[\s\S]{0,800}\/api\/people\/\$\{sid\}\/learners/);
 });
 
+test('class-list Edit opens the learner edit modal immediately instead of prompts',()=>{
+ const dashboard=fs.readFileSync(path.join(__dirname,'..','public','js','dashboard','02-dashboard.js'),'utf8');
+ assert.match(dashboard,/class-list-edit-learner[\s\S]{0,260}openLearner\(edit\.dataset\.learnerId,true\)/);
+ assert.doesNotMatch(dashboard,/class-list-edit-learner[\s\S]{0,700}const v=\(label,current=''\)=>prompt/);
+ const css=fs.readFileSync(path.join(__dirname,'..','public','css','app.css'),'utf8');
+ assert.match(css,/\.modal\{[^}]*z-index:500/);
+ const mobileCss=fs.readFileSync(path.join(__dirname,'..','public','css','zelimu-dashboard-modern.css'),'utf8');
+ assert.match(mobileCss,/@media\(max-width:700px\)\{[\s\S]{0,500}body \.modal \.modal-card/);
+ assert.match(mobileCss,/-webkit-overflow-scrolling:touch/);
+});
+
 test('Class Lists add action opens learner enrollment and keeps the selected class',()=>{
  const dashboard=fs.readFileSync(path.join(__dirname,'..','public','js','dashboard','02-dashboard.js'),'utf8');
  assert.match(dashboard,/zelimuOpenPeopleMode\('learner-entry',true\)/);

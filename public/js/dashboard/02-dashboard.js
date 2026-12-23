@@ -601,6 +601,12 @@ async function openLearner(id,editMode=false){
     await refreshLearnerRoster(l.class_id);await openLearner(id,true);
    }catch(error){$('learnerPhotoMsg').textContent=error.message;}
   });
+  requestAnimationFrame(()=>{
+   const firstField=form.elements.namedItem('first_name');
+   modal.scrollTop=0;
+   firstField?.focus({preventScroll:true});
+   form.scrollIntoView({block:'start',behavior:'smooth'});
+  });
  }
 }
 window.zelimuOpenLearnerProfile=id=>{
@@ -993,7 +999,30 @@ openClassList=async classId=>{
 };
 $('classListCards')?.addEventListener('click',e=>{const b=e.target.closest('button[data-class-id]');if(!b)return;if(b.classList.contains('class-list-pdf')){const yearId=$('learnerFilterYear')?.value||state.years?.[0]?.id;if(!yearId)return alert('Create or select an academic year before downloading a class register.');const query=new URLSearchParams({academic_year_id:yearId});openProtectedPdf(`/api/people/${sid}/classes/${b.dataset.classId}/pdf?${query}`).catch(x=>alert(x.message));}else openClassList(b.dataset.classId);});
 $('classListBack')?.addEventListener('click',()=>{$('classListDetail').style.display='none';$('classListCards').style.display='grid';});
-$('classListLearners')?.addEventListener('click',async e=>{const edit=e.target.closest('.class-list-edit-learner');if(edit){const l=(state.learners||[]).find(x=>String(x.id)===String(edit.dataset.learnerId));if(!l)return;const v=(label,current='')=>{const x=prompt(label,current??'');return x===null?null:x.trim()};const first=v('First name:',l.first_name);if(first===null)return;const middle=v('Middle name:',l.middle_name||'');if(middle===null)return;const last=v('Last name:',l.last_name);if(last===null)return;const adm=v('Admission number:',l.admission_no||'');if(adm===null)return;const ass=v('Assessment number:',l.assessment_no||'');if(ass===null)return;const gender=v('Gender (Male/Female):',l.gender||'');if(gender===null)return;const dob=v('Date of birth (YYYY-MM-DD):',l.date_of_birth?String(l.date_of_birth).slice(0,10):'');if(dob===null)return;const phone=v('Parent/guardian phone:',l.parent_phone||'');if(phone===null)return;const y=$('learnerFilterYear')?.value||state.years?.[0]?.id;try{await api(`/api/people/${sid}/learners/${l.id}`,{method:'PATCH',body:{first_name:first,middle_name:middle,last_name:last,admission_no:adm,assessment_no:ass,gender,date_of_birth:dob,parent_phone:phone,class_id:l.class_id,academic_year_id:y}});await load();await openClassList(l.class_id);alert('Learner updated successfully.');}catch(x){alert(x.message);}return;}const b=e.target.closest('.class-list-remove-learner');if(!b)return;const l=(state.learners||[]).find(x=>String(x.id)===String(b.dataset.learnerId));const reason=prompt(`Reason for removing ${l?[l.first_name,l.last_name].filter(Boolean).join(' '):'this learner'} from class:`);if(reason===null)return;if(!reason.trim())return alert('A reason is required.');const c=(state.classes||[]).find(x=>String(x.id)===String(l?.class_id));const y=$('learnerFilterYear')?.value||state.years?.[0]?.id;if(!y)return alert('Select the academic year first.');try{await api(`/api/people/${sid}/learners/${b.dataset.learnerId}/remove-from-class`,{method:'POST',body:{academic_year_id:y,reason}});await load();await openClassList(c?.id||'');alert('Learner removed from class. Historical records remain preserved.');}catch(x){alert(x.message);}});
+$('classListLearners')?.addEventListener('click',async e=>{
+ const edit=e.target.closest('.class-list-edit-learner');
+ if(edit){
+  e.preventDefault();
+  e.stopPropagation();
+  await openLearner(edit.dataset.learnerId,true);
+  return;
+ }
+ const b=e.target.closest('.class-list-remove-learner');
+ if(!b)return;
+ const l=(state.learners||[]).find(x=>String(x.id)===String(b.dataset.learnerId));
+ const reason=prompt(`Reason for removing ${l?[l.first_name,l.last_name].filter(Boolean).join(' '):'this learner'} from class:`);
+ if(reason===null)return;
+ if(!reason.trim())return alert('A reason is required.');
+ const c=(state.classes||[]).find(x=>String(x.id)===String(l?.class_id));
+ const y=$('learnerFilterYear')?.value||state.years?.[0]?.id;
+ if(!y)return alert('Select the academic year first.');
+ try{
+  await api(`/api/people/${sid}/learners/${b.dataset.learnerId}/remove-from-class`,{method:'POST',body:{academic_year_id:y,reason}});
+  await load();
+  await openClassList(c?.id||'');
+  alert('Learner removed from class. Historical records remain preserved.');
+ }catch(x){alert(x.message);}
+});
 $('classTeacherAddLearner')?.addEventListener('click',()=>{
  const classId=window._openClassListId;
  const c=(state.classes||[]).find(x=>String(x.id)===String(classId));

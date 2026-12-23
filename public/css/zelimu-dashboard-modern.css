@@ -277,6 +277,26 @@ body .assessment-merit-settings .merit-assessment-contribution{
   font-size:12px;
   font-weight:700;
 }
+@media(max-width:700px){
+  body .modal{
+    z-index:5200;
+    align-items:flex-start;
+    overflow-y:auto;
+    padding:8px 8px max(8px,env(safe-area-inset-bottom));
+    overscroll-behavior:contain;
+  }
+  body .modal .modal-card{
+    width:100%;
+    max-height:calc(100vh - 16px);
+    max-height:calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    margin-top:env(safe-area-inset-top);
+    padding:48px 14px 18px;
+    border-radius:14px;
+    overflow-y:auto;
+    -webkit-overflow-scrolling:touch;
+    overscroll-behavior:contain;
+  }
+}
 /* Readable text layer: keeps every dashboard label legible where an earlier theme sets a clashing background or text colour. */
 html body:has(.z7) .z7 .z7-kpi:nth-child(n){background:linear-gradient(135deg,var(--g1),var(--g2))!important;border:0!important;color:oklch(.99 0 0)!important}
 html body:has(.z7) .z7 .z7-kpi:nth-child(4){--g1:oklch(.5 .12 65);--g2:oklch(.4 .1 50)}
