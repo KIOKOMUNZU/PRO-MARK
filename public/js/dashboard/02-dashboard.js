@@ -59,6 +59,10 @@ async function applyGlobalAcademicPeriod(detail={},refreshRoster=true){
  const yearId=String(detail.yearId||'');
  if(!yearId||!state.years.some(year=>String(year.id)===yearId))return;
  const request=++academicPeriodRequest;
+ const requestedTerm=String(detail.termId||'');
+ const sameYear=String(state.academicPeriod?.yearId||'')===yearId;
+ state.academicPeriod={yearId,termId:sameYear?(requestedTerm||String(state.academicPeriod?.termId||'')):''};
+ window.zelimuAcademicPeriod={...state.academicPeriod};
  const updateYear=select=>{
   if(!select)return false;
   const emptyLabel=select.options[0]?.value===''?select.options[0].textContent:'Select…';
@@ -76,7 +80,6 @@ async function applyGlobalAcademicPeriod(detail={},refreshRoster=true){
  }
  const rows=state.terms[yearId]||await terms(yearId,null);
  if(request!==academicPeriodRequest)return;
- const requestedTerm=String(detail.termId||'');
  const termId=rows.some(term=>String(term.id)===requestedTerm)?requestedTerm:String(rows[0]?.id||'');
  state.academicPeriod={yearId,termId};
  window.zelimuAcademicPeriod={...state.academicPeriod};
@@ -162,7 +165,6 @@ window.addEventListener('zelimu:academic-period-change',event=>{
     const pending=pendingAcademicPeriod;
     if(!pending){clearInterval(pendingAcademicPeriodTimer);pendingAcademicPeriodTimer=null;return;}
     if(state.years.some(year=>String(year.id)===String(pending.yearId||''))){
-     pendingAcademicPeriod=null;
      clearInterval(pendingAcademicPeriodTimer);pendingAcademicPeriodTimer=null;
      applyGlobalAcademicPeriod(pending,false).catch(error=>recoverAcademicPeriodError(pending.yearId,error));
     }else if(schoolDataReady){
@@ -180,6 +182,7 @@ window.addEventListener('zelimu:academic-period-change',event=>{
   if(status)status.textContent='The selected academic year is unavailable. Refresh the page and try again.';
   return;
  }
+ if(!schoolDataReady)pendingAcademicPeriod=detail;
  applyGlobalAcademicPeriod(event.detail,schoolDataReady).catch(error=>{
   recoverAcademicPeriodError(detail.yearId,error);
  });
@@ -695,7 +698,7 @@ async function refreshModuleOnOpen(target,force=false){
  if(target==='academic'){await loadResources();return;}
  if(target==='assign'){renderAssignments();renderClassTeachers(state.classTeacherAssignments);return;}
  if(target==='classLists'){await loadClassLists();return;}
- if(target==='teacherMarking')return;
+ if(target==='teacherMarking'){if(schoolDataReady)await setupTeacher();return;}
  if(target==='parents'){await loadParentControls();return;}
  if(target==='userControl'){await loadUserControl();return;}
  if(target==='leadership'){await loadLeadership();return;}

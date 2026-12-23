@@ -173,6 +173,9 @@ test('year changes during startup apply as soon as the school year list is avail
   assert.match(dashboardLogic,/if\(state\.years\.some\(year=>String\(year\.id\)===String\(pending\.yearId\|\|''\)\)\)/);
   assert.match(dashboardLogic,/applyGlobalAcademicPeriod\(pending,false\)/);
   assert.match(dashboardLogic,/applyGlobalAcademicPeriod\(event\.detail,schoolDataReady\)/);
+  assert.match(dashboardLogic,/if\(!schoolDataReady\)pendingAcademicPeriod=detail/);
+  const applyPeriod=dashboardLogic.slice(dashboardLogic.indexOf('async function applyGlobalAcademicPeriod('),dashboardLogic.indexOf('let academicRosterRequest=0'));
+  assert.ok(applyPeriod.indexOf('state.academicPeriod={yearId,termId:')<applyPeriod.indexOf('const rows=state.terms[yearId]'));
   assert.match(dashboardLogic,/const period=pendingAcademicPeriod\|\|state\.academicPeriod/);
   assert.match(dashboardLogic,/await applyGlobalAcademicPeriod\(period\)/);
   assert.match(dashboardLogic,/if\(headerTerm\)\{headerTerm\.disabled=false;headerTerm\.value='';\}/);
@@ -182,6 +185,7 @@ test('opening core modules does not rerun the full dashboard bootstrap and year-
   const moduleRefresh=dashboardLogic.slice(dashboardLogic.indexOf('async function refreshModuleOnOpen('),dashboardLogic.indexOf('async function refreshVisibleModule('));
   assert.doesNotMatch(moduleRefresh,/await load\(\)/);
   assert.match(moduleRefresh,/if\(target==='people'\)\{renderLearnerFilters\(\);renderLearners\(\);return;\}/);
+  assert.match(moduleRefresh,/if\(target==='teacherMarking'\)\{if\(schoolDataReady\)await setupTeacher\(\);return;\}/);
   assert.match(dashboardLogic,/const activeYear=String\(state\.academicPeriod\?\.yearId/);
   assert.match(dashboardLogic,/await loadControlAssessments\(false\)/);
 });
