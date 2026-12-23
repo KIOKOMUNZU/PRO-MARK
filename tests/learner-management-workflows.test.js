@@ -171,6 +171,9 @@ test('class-list Edit opens the learner edit modal immediately instead of prompt
  const mobileCss=fs.readFileSync(path.join(__dirname,'..','public','css','zelimu-dashboard-modern.css'),'utf8');
  assert.match(mobileCss,/@media\(max-width:700px\)\{[\s\S]{0,500}body \.modal \.modal-card/);
  assert.match(mobileCss,/-webkit-overflow-scrolling:touch/);
+ assert.match(mobileCss,/classListLearners \.class-register-table td:nth-child\(8\)::before\{content:"CBC Pathway"\}/);
+ assert.match(mobileCss,/classListLearners \.class-register-table td:nth-child\(9\)::before\{content:"Parent Phone"\}/);
+ assert.match(mobileCss,/classListLearners \.class-register-table td:nth-child\(10\)::before\{\s*content:"Status"/);
 });
 
 test('Class Lists add action opens learner enrollment and keeps the selected class',()=>{
