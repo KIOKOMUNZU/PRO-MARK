@@ -136,6 +136,12 @@ test('Command Centre finance dashboard filters charges and payments by the selec
   const paymentQuery=periodQueries.find(query=>query.sql.includes('SELECT amount,payment_date,status'));
   assert.match(paymentQuery.sql,/status='CONFIRMED'/);
   assert.match(paymentQuery.sql,/school_fee_payment_reversals/);
+  const overdueQuery=periodQueries.find(query=>query.sql.includes('WITH due_charges AS'));
+  assert.ok(overdueQuery);
+  assert.match(overdueQuery.sql,/ch\.academic_year_id=\$2/);
+  assert.match(overdueQuery.sql,/ch\.term_id=\$3/);
+  assert.match(overdueQuery.sql,/JOIN school_fee_payment_allocations a ON a\.charge_id=ch\.id/);
+  assert.doesNotMatch(overdueQuery.sql,/WHERE a\.school_id=\$1\s+GROUP BY a\.charge_id/);
  }finally{db.query=previous;}
 });
 

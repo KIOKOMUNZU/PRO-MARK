@@ -149,8 +149,8 @@ test('dashboard API requests time out instead of holding startup indefinitely',(
   assert.match(dashboardLogic,/Request timed out after 20 seconds:/);
   assert.match(approvedDashboard,/signal:AbortSignal\.timeout\(20000\)/);
   assert.match(approvedDashboard,/finally\{[\s\S]*setDashboardBusy\(false\)[\s\S]*loading=false/);
-  assert.match(dashboard,/zelimu-approved-dashboard\.js\?v=20261223-period-stats1/);
-  assert.match(dashboard,/02-dashboard\.js\?v=20261223-period-startup-queue2/);
+  assert.match(dashboard,/zelimu-approved-dashboard\.js\?v=20261223-scale-refresh1/);
+  assert.match(dashboard,/02-dashboard\.js\?v=20261223-scale-roster1/);
 });
 
 test('year changes refresh promptly and ignore stale term requests',()=>{
@@ -245,11 +245,12 @@ test('finance balances can hide statement print controls without deleting learne
   assert.match(dashboardLogic,/PRINT STATEMENT/);
 });
 
-test('CSV and school-export downloads keep object URLs alive after click',()=>{
+test('CSV and streamed school-export downloads preserve the fallback object URL',()=>{
   assert.match(dashboard,/document\.body\.append\(link\);link\.click\(\);link\.remove\(\);setTimeout\(\(\)=>URL\.revokeObjectURL\(link\.href\),4000\)/);
-  assert.match(dashboard,/document\.body\.append\(a\);a\.click\(\);a\.remove\(\);setTimeout\(\(\)=>URL\.revokeObjectURL\(a\.href\),4000\)/);
+  assert.match(dashboard,/response\.body\.pipeTo\(await handle\.createWritable\(\)\)/);
+  assert.match(dashboard,/link\.click\(\);link\.remove\(\);setTimeout\(\(\)=>URL\.revokeObjectURL\(url\),4000\)/);
   assert.doesNotMatch(dashboard,/link\.click\(\);URL\.revokeObjectURL\(link\.href\)/);
-  assert.doesNotMatch(dashboard,/a\.click\(\);URL\.revokeObjectURL\(a\.href\)/);
+  assert.doesNotMatch(dashboard,/link\.click\(\);URL\.revokeObjectURL\(url\)/);
 });
 
 test('the command centre uses crisp readable type and softened panel surfaces',()=>{

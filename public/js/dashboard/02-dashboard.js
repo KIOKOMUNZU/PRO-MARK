@@ -93,15 +93,14 @@ async function applyGlobalAcademicPeriod(detail={}){
 let academicRosterRequest=0;
 async function refreshAcademicYearRoster(yearId){
  const request=++academicRosterRequest,query=academicYearQuery(yearId);
- const [overview,classes,learners]=await Promise.all([
+ const [overview,classes]=await Promise.all([
   api(`/api/school/${sid}/overview${query}`),
-  api(`/api/people/${sid}/classes${query}`),
-  api(`/api/people/${sid}/learners${query}`)
+  api(`/api/people/${sid}/classes${query}`)
  ]);
  if(request!==academicRosterRequest)return;
  const classId=$('learnerFilterClass')?.value||'',openClass=window._openClassListId||'';
  state.classes=classes;
- state.learners=[...new Map(learners.map(learner=>[learner.id,learner])).values()];
+ allLearnersCache=null;state.learners=[];
  if($('learnerCount'))$('learnerCount').textContent=overview.learner_count;
  renderLearnerFilters();
  if($('learnerFilterYear'))$('learnerFilterYear').value=yearId;
@@ -273,9 +272,10 @@ async function setupMarkControl(){
     }
   }catch(e){console.warn('Mark control centre:',e.message);}
 }
-async function load(){applyRoleView();if(isPlatformOwner){try{const ss=await api('/api/platform/schools');const sw=$('ownerSchoolSwitch');sw.style.display='block';sw.innerHTML=ss.map(x=>`<option value="${x.id}">${esc(x.name)} · ${x.status}</option>`).join('');sw.value=sid;sw.onchange=()=>{location.href='/dashboard.html?school_id='+encodeURIComponent(sw.value)};}catch(e){console.warn('Owner school switch unavailable',e.message)}}const results=await Promise.allSettled([api(`/api/school/${sid}/overview`),api(`/api/school/${sid}/structure`),api(`/api/school/${sid}/academic-years`),api(`/api/people/${sid}/classes`),api(`/api/people/${sid}/subjects`),api(`/api/people/${sid}/teachers`),api(`/api/people/${sid}/learners`),api(`/api/people/${sid}/assignments`),api(`/api/people/${sid}/class-teachers`)]);const [ovR,structureR,yearsR,classesR,subjectsR,teachersR,learnersR,assignmentsR,classTeachersR]=results;if(ovR.status!=='fulfilled')throw ovR.reason;const ov=ovR.value;const structure=structureR.status==='fulfilled'?structureR.value:[];const years=yearsR.status==='fulfilled'?yearsR.value:[];const classes=classesR.status==='fulfilled'?classesR.value:[];const subjects=subjectsR.status==='fulfilled'?subjectsR.value:[];const teachers=teachersR.status==='fulfilled'?teachersR.value:[];const learnersRaw=learnersR.status==='fulfilled'?learnersR.value:[];const learners=[...new Map(learnersRaw.map(x=>[x.id,x])).values()];const assignments=assignmentsR.status==='fulfilled'?assignmentsR.value:[];const classTeachers=classTeachersR.status==='fulfilled'?classTeachersR.value:[];Object.assign(state,{years,classes,subjects,teachers,learners,assignments,teacherAssignments:assignments,classTeacherAssignments:classTeachers,structure});initGradingEditor();await loadGradings();await loadClassLists();$('schoolTitle').textContent=`${ov.name} · ${ov.template_code}`;$('who').textContent=`${user.first_name||''} ${user.last_name||''} · ${user.role}`;$('learnerCount').textContent=ov.learner_count;$('teacherCount').textContent=ov.teacher_count;$('template').textContent=ov.template_code;$('structure').innerHTML=structure.map(x=>`<div class="item"><b>${x.section_name}</b> · ${x.name}</div>`).join('')||'No levels found.';opts($('classLevel'),structure.map(x=>({...x,id:x.level_id})),x=>`${x.section_name} · ${x.name}`);opts($('learnerClass'),classes,x=>`${x.name} ${x.stream||''} · ${x.level_name||''}`);opts($('aTeacher'),teachers,x=>`${x.staff_no} · ${x.first_name} ${x.last_name}`);opts($('ctTeacher'),teachers,x=>`${x.staff_no} · ${x.first_name} ${x.last_name}`);opts($('accountTeacher'),teachers,x=>`${x.staff_no} · ${x.first_name} ${x.last_name}`);opts($('aSubject'),subjects,x=>`${x.code} · ${x.name}`);opts($('asClass'),classes,x=>`${x.name} ${x.stream||''} · ${x.level_name||''}`,'Select class…');opts($('asSubject'),subjects,x=>`${x.code} · ${x.name}`,'Select subject…');opts($('aClass'),classes,x=>`${x.name} ${x.stream||''} · ${x.level_name||''}`);opts($('ctClass'),classes,x=>`${x.name} ${x.stream||''} · ${x.level_name||''}`);for(const id of ['aYear','ctYear','asYear','resYear','mYear','reportYear','learnerYear','mcYear','pubYear','anYear'])opts($(id),years,x=>x.year_label);opts($('mClass'),roleAllowedClasses(classes),x=>`${x.name} ${x.stream||''} · ${x.level_name||''}`);if(years[0]){$('learnerYear').value=years[0].id;await Promise.all(['asTerm','resTerm','mTerm','reportTerm','dateTerm'].map(id=>terms(years[0].id,$(id))));await Promise.all(['aTerm','ctTerm'].map(id=>terms(years[0].id,$(id),true,'All terms (recommended)')));}opts($('reportLearner'),[],x=>`${x.first_name} ${x.last_name}`,'Select class first…');opts($('reportClass'),roleAllowedClasses(classes),x=>`${x.name} ${x.stream||''} · ${x.learner_count} learners`);opts($('resourceSubject'),subjects,x=>`${x.code||''} · ${x.name||''}`,'All / General');opts($('resourceClass'),classes,x=>`${x.name||''} ${x.stream||''}`,'All / General');opts($('resourceYear'),years,x=>x.year_label,'All years');opts($('resourceFilterSubject'),subjects,x=>`${x.code||''} · ${x.name||''}`,'All subjects');opts($('resourceFilterClass'),classes,x=>`${x.name||''} ${x.stream||''}`,'All classes');opts($('resourceFilterYear'),years,x=>x.year_label,'All years');$('years').innerHTML=years.map(y=>`<div class="item"><b>${esc(y.year_label)}</b> · ${esc(String(y.start_date||'').slice(0,10)||'No start date')} → ${esc(String(y.end_date||'').slice(0,10)||'No end date')} <span class="pill">${esc(y.status||'')}</span> <button type="button" class="btn mini secondary" data-year-edit="${y.id}">EDIT</button></div>`).join('')||'No academic years yet.';$('classes').innerHTML=classes.map(x=>`<div class="item class-card"><button type="button" class="class-open" data-class-id="${x.id}"><b>${x.name} ${x.stream||''}</b> · ${x.level_name||''}<span class="pill">${x.learner_count} learners</span></button><button type="button" class="btn danger class-delete" data-class-id="${x.id}" data-class-name="${esc(x.name+' '+(x.stream||''))}">Remove</button><button type="button" class="btn mini secondary edit-class" data-class-id="${x.id}">EDIT</button></div>`).join('')||'No active classes yet.';renderTeachers(teachers);renderLearnerFilters();renderLearners();opts($('assignmentClassFilter'),classes,x=>`${x.name} ${x.stream||''}`);opts($('assignmentTeacherFilter'),teachers,x=>`${x.first_name} ${x.last_name}`);opts($('assignmentSubjectFilter'),subjects,x=>`${x.code} · ${x.name}`);opts($('tamTeacher'),teachers,x=>`${x.staff_no||''} · ${x.first_name||''} ${x.last_name||''}`);opts($('tamClass'),classes,x=>`${x.name} ${x.stream||''} · ${x.level_name||''}`);opts($('tamSubject'),subjects,x=>`${x.code} · ${x.name}`);for(const id of ['tamYear'])opts($(id),years,x=>x.year_label);if(years[0])await terms(years[0].id,$('tamTerm'),true,'All terms (recommended)');renderAssignments();renderClassTeachers(classTeachers);opts($('leadershipTeacher'),teachers,x=>`${x.staff_no} · ${x.first_name} ${x.last_name}`);initPromotion();loadLeadership();loadUserControl();try{const ident=await api(`/api/settings/${sid}/identity`);$('identityForm').school_name.value=ident.name||'';$('identityForm').motto.value=ident.motto||'';$('identityForm').primary_color.value=ident.primary_color||'#17365D';$('identityForm').secondary_color.value=ident.secondary_color||'#D9A441';applySchoolTheme(ident);$('identityForm').address.value=ident.address||'';$('identityForm').contact_phone.value=ident.contact_phone||'';$('identityForm').contact_email.value=ident.contact_email||'';$('siteContactEmail').textContent=ident.contact_email||'School contact email';$('logoBox').innerHTML=ident.logo_url?`<img class="logo-preview" src="${ident.logo_url}" alt="School logo">`:'No logo uploaded yet.';try{const assets=await api(`/api/documents/${sid}/assets`);const stamp=assets.find(a=>a.asset_type==='STAMP');$('stampBox').innerHTML=stamp?`<img class="stamp-preview" src="${stamp.file_url}" alt="School stamp"><div class="muted small">Active stamp · effective ${esc(stamp.effective_from||'')}</div>`:'No active stamp uploaded yet.';}catch{} }catch(e){console.warn('School identity could not be loaded:',e.message);}await Promise.all([loadResources(),isTeacher?setupTeacher():Promise.resolve(),setupResultFilters(),loadParentControls(),isAdmin?setupMarkControl():Promise.resolve(),(isAdmin||isLeadership)?setupAnalytics():Promise.resolve()]);if(isClassTeacher){await setupClassTeacherLearnerForm();renderLearnerFilters();renderLearners();await setupClassTeacherWorkspace();}if(isTeacher||isClassTeacher)await loadClassLists();}
+async function load(){applyRoleView();if(isPlatformOwner){try{const ss=await api('/api/platform/schools');const sw=$('ownerSchoolSwitch');sw.style.display='block';sw.innerHTML=ss.map(x=>`<option value="${x.id}">${esc(x.name)} · ${x.status}</option>`).join('');sw.value=sid;sw.onchange=()=>{location.href='/dashboard.html?school_id='+encodeURIComponent(sw.value)};}catch(e){console.warn('Owner school switch unavailable',e.message)}}const results=await Promise.allSettled([api(`/api/school/${sid}/overview`),api(`/api/school/${sid}/structure`),api(`/api/school/${sid}/academic-years`),api(`/api/people/${sid}/classes`),api(`/api/people/${sid}/subjects`),api(`/api/people/${sid}/teachers`),api(`/api/people/${sid}/assignments`),api(`/api/people/${sid}/class-teachers`)]);const [ovR,structureR,yearsR,classesR,subjectsR,teachersR,assignmentsR,classTeachersR]=results;if(ovR.status!=='fulfilled')throw ovR.reason;const ov=ovR.value;const structure=structureR.status==='fulfilled'?structureR.value:[];const years=yearsR.status==='fulfilled'?yearsR.value:[];const classes=classesR.status==='fulfilled'?classesR.value:[];const subjects=subjectsR.status==='fulfilled'?subjectsR.value:[];const teachers=teachersR.status==='fulfilled'?teachersR.value:[];const assignments=assignmentsR.status==='fulfilled'?assignmentsR.value:[];const classTeachers=classTeachersR.status==='fulfilled'?classTeachersR.value:[];Object.assign(state,{years,classes,subjects,teachers,learners:[],assignments,teacherAssignments:assignments,classTeacherAssignments:classTeachers,structure});initGradingEditor();await loadGradings();await loadClassLists();$('schoolTitle').textContent=`${ov.name} · ${ov.template_code}`;$('who').textContent=`${user.first_name||''} ${user.last_name||''} · ${user.role}`;$('learnerCount').textContent=ov.learner_count;$('teacherCount').textContent=ov.teacher_count;$('template').textContent=ov.template_code;$('structure').innerHTML=structure.map(x=>`<div class="item"><b>${x.section_name}</b> · ${x.name}</div>`).join('')||'No levels found.';opts($('classLevel'),structure.map(x=>({...x,id:x.level_id})),x=>`${x.section_name} · ${x.name}`);opts($('learnerClass'),classes,x=>`${x.name} ${x.stream||''} · ${x.level_name||''}`);opts($('aTeacher'),teachers,x=>`${x.staff_no} · ${x.first_name} ${x.last_name}`);opts($('ctTeacher'),teachers,x=>`${x.staff_no} · ${x.first_name} ${x.last_name}`);opts($('accountTeacher'),teachers,x=>`${x.staff_no} · ${x.first_name} ${x.last_name}`);opts($('aSubject'),subjects,x=>`${x.code} · ${x.name}`);opts($('asClass'),classes,x=>`${x.name} ${x.stream||''} · ${x.level_name||''}`,'Select class…');opts($('asSubject'),subjects,x=>`${x.code} · ${x.name}`,'Select subject…');opts($('aClass'),classes,x=>`${x.name} ${x.stream||''} · ${x.level_name||''}`);opts($('ctClass'),classes,x=>`${x.name} ${x.stream||''} · ${x.level_name||''}`);for(const id of ['aYear','ctYear','asYear','resYear','mYear','reportYear','learnerYear','mcYear','pubYear','anYear'])opts($(id),years,x=>x.year_label);opts($('mClass'),roleAllowedClasses(classes),x=>`${x.name} ${x.stream||''} · ${x.level_name||''}`);if(years[0]){$('learnerYear').value=years[0].id;await Promise.all(['asTerm','resTerm','mTerm','reportTerm','dateTerm'].map(id=>terms(years[0].id,$(id))));await Promise.all(['aTerm','ctTerm'].map(id=>terms(years[0].id,$(id),true,'All terms (recommended)')));}opts($('reportLearner'),[],x=>`${x.first_name} ${x.last_name}`,'Select class first…');opts($('reportClass'),roleAllowedClasses(classes),x=>`${x.name} ${x.stream||''} · ${x.learner_count} learners`);opts($('resourceSubject'),subjects,x=>`${x.code||''} · ${x.name||''}`,'All / General');opts($('resourceClass'),classes,x=>`${x.name||''} ${x.stream||''}`,'All / General');opts($('resourceYear'),years,x=>x.year_label,'All years');opts($('resourceFilterSubject'),subjects,x=>`${x.code||''} · ${x.name||''}`,'All subjects');opts($('resourceFilterClass'),classes,x=>`${x.name||''} ${x.stream||''}`,'All classes');opts($('resourceFilterYear'),years,x=>x.year_label,'All years');$('years').innerHTML=years.map(y=>`<div class="item"><b>${esc(y.year_label)}</b> · ${esc(String(y.start_date||'').slice(0,10)||'No start date')} → ${esc(String(y.end_date||'').slice(0,10)||'No end date')} <span class="pill">${esc(y.status||'')}</span> <button type="button" class="btn mini secondary" data-year-edit="${y.id}">EDIT</button></div>`).join('')||'No academic years yet.';$('classes').innerHTML=classes.map(x=>`<div class="item class-card"><button type="button" class="class-open" data-class-id="${x.id}"><b>${x.name} ${x.stream||''}</b> · ${x.level_name||''}<span class="pill">${x.learner_count} learners</span></button><button type="button" class="btn danger class-delete" data-class-id="${x.id}" data-class-name="${esc(x.name+' '+(x.stream||''))}">Remove</button><button type="button" class="btn mini secondary edit-class" data-class-id="${x.id}">EDIT</button></div>`).join('')||'No active classes yet.';renderTeachers(teachers);renderLearnerFilters();renderLearners();opts($('assignmentClassFilter'),classes,x=>`${x.name} ${x.stream||''}`);opts($('assignmentTeacherFilter'),teachers,x=>`${x.first_name} ${x.last_name}`);opts($('assignmentSubjectFilter'),subjects,x=>`${x.code} · ${x.name}`);opts($('tamTeacher'),teachers,x=>`${x.staff_no||''} · ${x.first_name||''} ${x.last_name||''}`);opts($('tamClass'),classes,x=>`${x.name} ${x.stream||''} · ${x.level_name||''}`);opts($('tamSubject'),subjects,x=>`${x.code} · ${x.name}`);for(const id of ['tamYear'])opts($(id),years,x=>x.year_label);if(years[0])await terms(years[0].id,$('tamTerm'),true,'All terms (recommended)');renderAssignments();renderClassTeachers(classTeachers);opts($('leadershipTeacher'),teachers,x=>`${x.staff_no} · ${x.first_name} ${x.last_name}`);initPromotion();loadLeadership();loadUserControl();try{const ident=await api(`/api/settings/${sid}/identity`);$('identityForm').school_name.value=ident.name||'';$('identityForm').motto.value=ident.motto||'';$('identityForm').primary_color.value=ident.primary_color||'#17365D';$('identityForm').secondary_color.value=ident.secondary_color||'#D9A441';applySchoolTheme(ident);$('identityForm').address.value=ident.address||'';$('identityForm').contact_phone.value=ident.contact_phone||'';$('identityForm').contact_email.value=ident.contact_email||'';$('siteContactEmail').textContent=ident.contact_email||'School contact email';$('logoBox').innerHTML=ident.logo_url?`<img class="logo-preview" src="${ident.logo_url}" alt="School logo">`:'No logo uploaded yet.';try{const assets=await api(`/api/documents/${sid}/assets`);const stamp=assets.find(a=>a.asset_type==='STAMP');$('stampBox').innerHTML=stamp?`<img class="stamp-preview" src="${stamp.file_url}" alt="School stamp"><div class="muted small">Active stamp · effective ${esc(stamp.effective_from||'')}</div>`:'No active stamp uploaded yet.';}catch{} }catch(e){console.warn('School identity could not be loaded:',e.message);}await Promise.all([loadResources(),isTeacher?setupTeacher():Promise.resolve(),setupResultFilters(),loadParentControls(),isAdmin?setupMarkControl():Promise.resolve(),(isAdmin||isLeadership)?setupAnalytics():Promise.resolve()]);if(isClassTeacher){await setupClassTeacherLearnerForm();renderLearnerFilters();renderLearners();await setupClassTeacherWorkspace();}if(isTeacher||isClassTeacher)await loadClassLists();}
 const loadAllSchoolData=load;
 load=async function(){
+ allLearnersCache=null;state.learners=[];learnerDirectoryRows=[];
  await loadAllSchoolData();
  if(!schoolDataReady){
   schoolDataReady=true;
@@ -306,25 +306,48 @@ function renderLearnerFilters(){
  }
  const classSelect=$('learnerFilterClass'),previous=classSelect?.value;
  opts(classSelect,classes,x=>`${x.name} ${x.stream||''} · ${x.level_name||''}`,'Select a class');
- if(!isClassTeacher&&(state.learners||[]).some(x=>!x.class_id))
+ if(!isClassTeacher)
   classSelect.insertAdjacentHTML('beforeend','<option value="__unassigned__">Unassigned / removed from class</option>');
  if(previous&&[...classSelect.options].some(option=>option.value===previous))classSelect.value=previous;
  const levels=[...new Map(classes.map(x=>[x.school_level_id,{id:x.school_level_id,name:x.level_name}])).values()];
  opts($('learnerFilterLevel'),levels,x=>x.name,'All levels');
  if(isClassTeacher&&classes[0])classSelect.value=classes[0].id;
 }
-function renderLearners(){
+let learnerDirectoryRequest=0,learnerDirectoryRows=[],allLearnersCache=null;
+const offsetDisplay=(page,pageSize)=>Math.max(0,page)*pageSize;
+async function ensureAllLearners(){
+ const yearId=String(state.academicPeriod?.yearId||$('learnerFilterYear')?.value||'');
+ if(allLearnersCache?.yearId===yearId){state.learners=allLearnersCache.rows;return state.learners;}
+ const query=academicYearQuery(yearId),rows=await api(`/api/people/${sid}/learners${query}`);
+ allLearnersCache={yearId,rows:[...new Map(rows.map(row=>[row.id,row])).values()]};
+ state.learners=allLearnersCache.rows;
+ return state.learners;
+}
+window.zelimuEnsureLearnersLoaded=ensureAllLearners;
+function findLearnerById(id){
+ return learnerDirectoryRows.find(row=>String(row.id)===String(id))
+  ||allLearnersCache?.rows.find(row=>String(row.id)===String(id))
+  ||(state.learners||[]).find(row=>String(row.id)===String(id));
+}
+async function renderLearners(page=0){
  const cls=$('learnerFilterClass').value;
  if(!cls){$('learners').innerHTML='';$('learnerDirectoryHint').style.display='block';return;}
  $('learnerDirectoryHint').style.display='none';
- const q=($('learnerSearch').value||'').toLowerCase(),status=$('learnerFilterStatus').value;
+ const request=++learnerDirectoryRequest,pageSize=50;
+ const q=($('learnerSearch').value||'').trim(),status=$('learnerFilterStatus').value;
  const fullName=x=>[x.first_name,x.middle_name,x.last_name].filter(Boolean).join(' ');
- const rows=state.learners.filter(x=>(cls==='__unassigned__'?!x.class_id:String(x.class_id)===String(cls))&&
-  (!status||String(x.status||'ACTIVE').toUpperCase()===status)&&
-  `${fullName(x)} ${x.admission_no||''}`.toLowerCase().includes(q))
-  .sort((a,b)=>fullName(a).localeCompare(fullName(b),undefined,{sensitivity:'base',numeric:true}));
+ const query=new URLSearchParams({limit:String(pageSize),offset:String(Math.max(0,page)*pageSize),class_id:cls});
+ const yearId=$('learnerFilterYear')?.value;if(yearId)query.set('academic_year_id',yearId);
+ if(q)query.set('search',q);if(status)query.set('status',status);
+ const list=$('learners');list.innerHTML='<div class="notice">Loading learner page…</div>';
+ try{
+  const result=await api(`/api/people/${sid}/learners?${query}`);
+  if(request!==learnerDirectoryRequest)return;
+  const rows=Array.isArray(result.rows)?result.rows:[];
+  learnerDirectoryRows=rows;
+  if(page>0&&!rows.length)return renderLearners(page-1);
  const canEdit=['SCHOOL_ADMIN','ADMIN','CLASS_TEACHER','SENIOR_TEACHER'].includes(user.role);
- $('learners').innerHTML=rows.map(x=>`<div class="item person-card learner-directory-card" data-learner-id="${esc(x.id)}">
+ list.innerHTML=rows.map(x=>`<div class="item person-card learner-directory-card" data-learner-id="${esc(x.id)}">
   ${x.passport_photo_url?`<img class="passport-mini" src="${esc(x.passport_photo_url)}" alt="">`:`<span class="avatar">${esc((x.first_name||'?')[0])}${esc((x.last_name||'?')[0])}</span>`}
   <span class="learner-directory-details"><b>${esc(fullName(x))}</b><br><span class="muted small">${esc(x.admission_no||'Admission number not provided')} · ${esc(x.class_name||'Unassigned')} · ${esc(x.status||'ACTIVE')}</span></span>
   <span class="learner-directory-actions"><button type="button" class="btn mini secondary learner-action" data-action="view" data-learner-id="${esc(x.id)}">VIEW</button>
@@ -332,19 +355,26 @@ function renderLearners(){
    ${canEdit&&x.class_id?`<button type="button" class="btn mini danger learner-action" data-action="remove" data-learner-id="${esc(x.id)}">REMOVE FROM CLASS</button>`:''}
   </span>
  </div>`).join('')||'<div class="notice">No learners match this class/filter.</div>';
+ const total=Number(result.total)||0;
+ const first=total?offsetDisplay(page,pageSize)+1:0;
+ const last=total?Math.min(first+rows.length-1,total):rows.length;
+ list.insertAdjacentHTML('beforeend',`<div class="learner-pagination"><span>${total?`${first}-${last} of ${total}`:`${rows.length} learner(s)`} · page ${page+1}</span><div class="actions"><button type="button" class="btn secondary" data-learner-page="${Math.max(0,page-1)}" ${page===0?'disabled':''}>Previous</button><button type="button" class="btn secondary" data-learner-page="${page+1}" ${!result.has_more?'disabled':''}>Next</button></div></div>`);
+ list.onclick=event=>{const button=event.target.closest('[data-learner-page]');if(button&&!button.disabled)renderLearners(Number(button.dataset.learnerPage));};
+ }catch(error){
+  if(request===learnerDirectoryRequest)list.innerHTML=`<div class="notice" role="alert">Unable to load learner directory: ${esc(error.message)}</div>`;
+ }
 }
 
 async function refreshLearnerRoster(classId){
  const currentYear=$('learnerFilterYear')?.value||'';
  const currentClass=String(classId||$('learnerFilterClass')?.value||'');
  const query=academicYearQuery(currentYear);
- const [overview,classes,learners]=await Promise.all([
+ const [overview,classes]=await Promise.all([
   api(`/api/school/${sid}/overview${query}`),
-  api(`/api/people/${sid}/classes${query}`),
-  api(`/api/people/${sid}/learners${query}`)
+  api(`/api/people/${sid}/classes${query}`)
  ]);
  state.classes=classes;
- state.learners=[...new Map(learners.map(learner=>[learner.id,learner])).values()];
+ allLearnersCache=null;state.learners=[];
  if($('learnerCount'))$('learnerCount').textContent=overview.learner_count;
  renderLearnerFilters();
  if(currentYear&&state.years.some(year=>String(year.id)===String(currentYear)))$('learnerFilterYear').value=currentYear;
@@ -357,7 +387,7 @@ async function refreshLearnerRoster(classId){
 }
 window.zelimuRefreshLearnerRoster=refreshLearnerRoster;
 async function removeLearnerFromClass(learnerId,classId){
- const learner=(state.learners||[]).find(item=>String(item.id)===String(learnerId));
+ const learner=findLearnerById(learnerId);
  if(!learner)return alert('Learner is not available in the current school directory.');
  const yearId=$('learnerFilterYear')?.value||state.years?.[0]?.id;
  if(!yearId)return alert('Select the academic year before removing a learner from class.');
@@ -459,7 +489,7 @@ safeOn('classTeachers','click',async event=>{
  }catch(error){alert(error.message);button.disabled=false;}
 });
 async function openLearner(id,editMode=false){
- const cached=state.learners.find(x=>String(x.id)===String(id));if(!cached)return;
+ const cached=findLearnerById(id);if(!cached)return;
  const yearId=$('learnerFilterYear')?.value||state.years?.[0]?.id||'';
  const modal=$('profileModal');modal.classList.add('open');modal.setAttribute('aria-hidden','false');
  $('profileContent').innerHTML='<div class="notice">Loading learner profile…</div>';
@@ -574,7 +604,7 @@ async function openLearner(id,editMode=false){
  }
 }
 window.zelimuOpenLearnerProfile=id=>{
- const learner=state.learners.find(x=>String(x.id)===String(id));
+ const learner=findLearnerById(id);
  if(!learner){alert('This learner is not available in the current dashboard records.');return;}
  showSection('people');
  if($('learnerFilterClass')){$('learnerFilterClass').value=learner.class_id;renderLearners();}
@@ -741,7 +771,7 @@ function showSection(id,skipFreshness=false){
   if(!selected || selected.classList.contains('role-hidden')) return;
   if(target!=='zelimuAdmissionsWorkspaceV2')restoreLearnerFormToPeople();
   enterZelimuModuleView();
-  if(target==='biometrics'){fillBiometricPeople();loadBiometrics();}
+  if(target==='biometrics'){fillBiometricPeople().catch(error=>console.error('Biometric learner selector unavailable:',error));loadBiometrics();}
   if(target==='resultsCentre'&&window.ZRC)window.ZRC.activate();
   MANAGED_SECTIONS.forEach(sectionId=>{
     const el=$(sectionId);
@@ -779,8 +809,9 @@ async function loadBiometrics(){
  msg.textContent='Device and attendance register loaded. Real biometric integration remains disabled until a compatible device is configured.';
  }catch(e){msg.textContent=e.message;}
 }
-function fillBiometricPeople(){
+async function fillBiometricPeople(){
  const type=$('bioManualForm')?.elements?.namedItem('person_type')?.value||'LEARNER';
+ if(type==='LEARNER')await ensureAllLearners();
  const people=type==='LEARNER'?(state.learners||[]):(state.teachers||[]);
  const sel=$('bioPerson');if(!sel)return;sel.replaceChildren(new Option('Select '+(type==='LEARNER'?'learner':'teacher'),'') );
  people.filter(p=>p.is_active!==false).forEach(p=>sel.add(new Option([p.first_name,p.middle_name,p.last_name].filter(Boolean).join(' ')+' · '+(p.admission_no||p.staff_no||''),p.id)));
@@ -788,7 +819,7 @@ function fillBiometricPeople(){
 safeOn('bioRefresh','click',loadBiometrics);
 safeOn('bioDeviceForm','submit',async e=>{e.preventDefault();try{await api(`/api/biometrics/${sid}/devices`,{method:'POST',body:Object.fromEntries(new FormData(e.target))});e.target.reset();await loadBiometrics()}catch(x){$('bioMessage').textContent=x.message}});
 safeOn('bioManualForm','submit',async e=>{e.preventDefault();try{await api(`/api/biometrics/${sid}/manual-attendance`,{method:'POST',body:Object.fromEntries(new FormData(e.target))});await loadBiometrics()}catch(x){$('bioMessage').textContent=x.message}});
-safeOn('bioManualForm','change',e=>{if(e.target.name==='person_type')fillBiometricPeople()});
+safeOn('bioManualForm','change',e=>{if(e.target.name==='person_type')fillBiometricPeople().catch(error=>{const message=$('bioMessage');if(message)message.textContent=error.message;});});
 function wireNavigation(){
   const nav=$('navTabs');
   if(nav)nav.addEventListener('click',e=>{
@@ -944,6 +975,22 @@ async function openClassList(classId){window._openClassListId=classId;const c=(s
     </tr>`).join('')||'<tr><td colspan="10">No active learners in this class.</td></tr>'}
   </tbody>
 </table>`;}catch(e){$('classListLearners').innerHTML=`<div class="notice">${esc(e.message)}</div>`;}}
+const renderClassListWithRoster=openClassList;
+let classListRosterRequest=0;
+openClassList=async classId=>{
+ const request=++classListRosterRequest;
+ const query=new URLSearchParams({class_id:String(classId)});
+ const yearId=$('learnerFilterYear')?.value||state.academicPeriod?.yearId;
+ if(yearId)query.set('academic_year_id',yearId);
+ try{
+  const learners=await api(`/api/people/${sid}/learners?${query}`);
+  if(request!==classListRosterRequest)return;
+  state.learners=learners;
+  return renderClassListWithRoster(classId);
+ }catch(error){
+  if(request===classListRosterRequest)$('classListLearners').innerHTML=`<div class="notice" role="alert">Unable to load class roster: ${esc(error.message)}</div>`;
+ }
+};
 $('classListCards')?.addEventListener('click',e=>{const b=e.target.closest('button[data-class-id]');if(!b)return;if(b.classList.contains('class-list-pdf')){const yearId=$('learnerFilterYear')?.value||state.years?.[0]?.id;if(!yearId)return alert('Create or select an academic year before downloading a class register.');const query=new URLSearchParams({academic_year_id:yearId});openProtectedPdf(`/api/people/${sid}/classes/${b.dataset.classId}/pdf?${query}`).catch(x=>alert(x.message));}else openClassList(b.dataset.classId);});
 $('classListBack')?.addEventListener('click',()=>{$('classListDetail').style.display='none';$('classListCards').style.display='grid';});
 $('classListLearners')?.addEventListener('click',async e=>{const edit=e.target.closest('.class-list-edit-learner');if(edit){const l=(state.learners||[]).find(x=>String(x.id)===String(edit.dataset.learnerId));if(!l)return;const v=(label,current='')=>{const x=prompt(label,current??'');return x===null?null:x.trim()};const first=v('First name:',l.first_name);if(first===null)return;const middle=v('Middle name:',l.middle_name||'');if(middle===null)return;const last=v('Last name:',l.last_name);if(last===null)return;const adm=v('Admission number:',l.admission_no||'');if(adm===null)return;const ass=v('Assessment number:',l.assessment_no||'');if(ass===null)return;const gender=v('Gender (Male/Female):',l.gender||'');if(gender===null)return;const dob=v('Date of birth (YYYY-MM-DD):',l.date_of_birth?String(l.date_of_birth).slice(0,10):'');if(dob===null)return;const phone=v('Parent/guardian phone:',l.parent_phone||'');if(phone===null)return;const y=$('learnerFilterYear')?.value||state.years?.[0]?.id;try{await api(`/api/people/${sid}/learners/${l.id}`,{method:'PATCH',body:{first_name:first,middle_name:middle,last_name:last,admission_no:adm,assessment_no:ass,gender,date_of_birth:dob,parent_phone:phone,class_id:l.class_id,academic_year_id:y}});await load();await openClassList(l.class_id);alert('Learner updated successfully.');}catch(x){alert(x.message);}return;}const b=e.target.closest('.class-list-remove-learner');if(!b)return;const l=(state.learners||[]).find(x=>String(x.id)===String(b.dataset.learnerId));const reason=prompt(`Reason for removing ${l?[l.first_name,l.last_name].filter(Boolean).join(' '):'this learner'} from class:`);if(reason===null)return;if(!reason.trim())return alert('A reason is required.');const c=(state.classes||[]).find(x=>String(x.id)===String(l?.class_id));const y=$('learnerFilterYear')?.value||state.years?.[0]?.id;if(!y)return alert('Select the academic year first.');try{await api(`/api/people/${sid}/learners/${b.dataset.learnerId}/remove-from-class`,{method:'POST',body:{academic_year_id:y,reason}});await load();await openClassList(c?.id||'');alert('Learner removed from class. Historical records remain preserved.');}catch(x){alert(x.message);}});
@@ -1217,7 +1264,8 @@ if(confirm('Print admission confirmation now?')){
   }catch(x){alert(x.message);}
  });
  safeOn('teacherSearch','input',()=>renderTeachers(state.teachers));
- safeOn('learnerSearch','input',renderLearners);
+ let learnerSearchTimer;
+ safeOn('learnerSearch','input',()=>{clearTimeout(learnerSearchTimer);learnerSearchTimer=setTimeout(()=>renderLearners(0),250);});
  safeOn('learnerFilterClass','change',renderLearners);
  safeOn('learnerFilterStatus','change',renderLearners);
  safeOn('learnerFilterLevel','change',()=>{
@@ -1637,15 +1685,25 @@ function renderTeacherClassLists(){
  if(!groups.size){box.innerHTML='';return;}
  box.innerHTML=`<div style="grid-column:1/-1"><h3>MY CLASS LISTS</h3><p class="muted small">These are the learner registers for classes where you teach a subject.</p></div>`+[...groups.values()].map(g=>`<div class="teacher-class-list-card"><h4>${esc(g.class_name||'Class')} ${esc(g.stream||'')}</h4><div class="muted small">${esc(g.level_name||'')} · ${esc(g.year_label||'')} · ${esc(g.term_name||'All terms')}</div><p class="small"><b>Subjects:</b> ${[...g.subjects.values()].map(esc).join(', ')}</p><div class="actions"><button type="button" class="btn teacher-portal-class-list" data-class-id="${g.class_id}">VIEW CLASS LIST</button><button type="button" class="btn secondary teacher-portal-class-list-pdf" data-class-id="${g.class_id}" data-year-id="${g.academic_year_id}">DOWNLOAD PDF</button></div></div>`).join('');
 }
-function renderTeacherPortalClassList(classId){
+let teacherPortalRosterRequest=0;
+async function renderTeacherPortalClassList(classId){
  const box=$('teacherClassListDetail');if(!box)return;
  const c=(state.classes||[]).find(x=>String(x.id)===String(classId));
  const allowed=(state.teacherAssignments||[]).some(a=>String(a.class_id)===String(classId)&&a.subject_id);
  if(!c||!allowed){box.style.display='none';return;}
- const rows=(state.learners||[]).filter(x=>String(x.class_id)===String(classId)).sort((a,b)=>`${a.first_name||''} ${a.middle_name||''} ${a.last_name||''}`.localeCompare(`${b.first_name||''} ${b.middle_name||''} ${b.last_name||''}`,undefined,{sensitivity:'base',numeric:true}));
+ box.style.display='block';box.innerHTML='<div class="notice">Loading class roster…</div>';
+ try{
+  const query=new URLSearchParams({class_id:String(classId)});
+  if(state.academicPeriod?.yearId)query.set('academic_year_id',state.academicPeriod.yearId);
+   const request=++teacherPortalRosterRequest;
+   const rows=await api(`/api/people/${sid}/learners?${query}`);
+   if(request!==teacherPortalRosterRequest)return;
+  const sorted=rows.sort((a,b)=>`${a.first_name||''} ${a.middle_name||''} ${a.last_name||''}`.localeCompare(`${b.first_name||''} ${b.middle_name||''} ${b.last_name||''}`,undefined,{sensitivity:'base',numeric:true}));
+  state.learners=rows;
  box.style.display='block';
- box.innerHTML=`<div class="section-title"><h3>${esc(c.name||'Class')} ${esc(c.stream||'')} · MY CLASS LIST</h3><button type="button" class="btn secondary" id="closeTeacherClassList">Close</button></div><div class="teacher-class-list-detail table-wrap"><table class="class-register-table"><thead><tr><th>#</th><th>ADM. NO.</th><th>ASSES. NO.</th><th>Learner (A–Z)</th><th>Status</th></tr></thead><tbody>${rows.map((x,i)=>`<tr><td>${i+1}</td><td>${esc(x.admission_no||'')}</td><td>${esc(x.assessment_no||'')}</td><td><b>${esc([x.first_name,x.middle_name,x.last_name].filter(Boolean).join(' '))}</b></td><td>${esc(x.status||'ACTIVE')}</td></tr>`).join('')||'<tr><td colspan="5">No learners are currently enrolled in this class.</td></tr>'}</tbody></table></div>`;
+ box.innerHTML=`<div class="section-title"><h3>${esc(c.name||'Class')} ${esc(c.stream||'')} · MY CLASS LIST</h3><button type="button" class="btn secondary" id="closeTeacherClassList">Close</button></div><div class="teacher-class-list-detail table-wrap"><table class="class-register-table"><thead><tr><th>#</th><th>ADM. NO.</th><th>ASSES. NO.</th><th>Learner (A–Z)</th><th>Status</th></tr></thead><tbody>${sorted.map((x,i)=>`<tr><td>${i+1}</td><td>${esc(x.admission_no||'')}</td><td>${esc(x.assessment_no||'')}</td><td><b>${esc([x.first_name,x.middle_name,x.last_name].filter(Boolean).join(' '))}</b></td><td>${esc(x.status||'ACTIVE')}</td></tr>`).join('')||'<tr><td colspan="5">No learners are currently enrolled in this class.</td></tr>'}</tbody></table></div>`;
  $('closeTeacherClassList').onclick=()=>{box.style.display='none';box.innerHTML='';};
+ }catch(error){box.innerHTML=`<div class="notice" role="alert">Unable to load class roster: ${esc(error.message)}</div>`;}
 }
 async function openTeacherAssignment(id){
  const a=(state.teacherAssignments||[]).find(x=>String(x.id)===String(id)); if(!a)return;
@@ -2522,7 +2580,24 @@ async function renderQuickResourceWorkspace(){
 async function renderQuickClassListWorkspace(){
  const box=$('pm24Data');const classes=roleAllowedClasses(state.classes||[]);box.innerHTML=`<div class="analytics-panel"><div class="section-title"><div><h3>CLASS LISTS</h3><p class="muted small">Open a class register, add/remove learners where authorised, or print/save the register as PDF.</p></div><span class="pill">${classes.length} authorised class${classes.length===1?'':'es'}</span></div><div id="quickClassCards" class="class-list-grid"></div><div id="quickClassDetail"></div></div>`;
  const cards=$('quickClassCards');cards.innerHTML=classes.map(c=>`<div class="class-list-tile"><h3>${esc(c.name||'Class')} ${esc(c.stream||'')}</h3><div class="muted small">${esc(c.level_name||'')}</div><div class="class-count">${Number(c.learner_count||0)}</div><div class="muted small">learner(s)</div><div class="actions"><button class="btn" data-qclass="${c.id}">OPEN LIST</button><button class="btn secondary" data-qpdf="${c.id}">PRINT / SAVE PDF</button></div></div>`).join('')||'<div class="notice">No classes are assigned to this account.</div>';
- cards.onclick=async e=>{const open=e.target.closest('[data-qclass]'),pdf=e.target.closest('[data-qpdf]');if(pdf){const yearId=$('learnerFilterYear')?.value||state.years?.[0]?.id;if(!yearId)return alert('Create or select an academic year before downloading a class register.');const query=new URLSearchParams({academic_year_id:yearId});openProtectedPdf(`/api/people/${sid}/classes/${pdf.dataset.qpdf}/pdf?${query}`).catch(x=>alert(x.message));return;}if(open){try{const rows=(state.learners||[]).filter(r=>String(r.class_id)===String(open.dataset.qclass));$('quickClassDetail').innerHTML=`<div class="card-subsection"><div class="section-title"><h3>CLASS REGISTER</h3></div><div class="table-wrap"><table><thead><tr><th>#</th><th>ADM. NO.</th><th>ASSES. NO.</th><th>LEARNER</th><th>STATUS</th></tr></thead><tbody>${rows.map((r,i)=>`<tr><td>${i+1}</td><td>${esc(r.admission_no||'')}</td><td>${esc(r.assessment_no||'')}</td><td>${esc([r.first_name,r.middle_name,r.last_name].filter(Boolean).join(' '))}</td><td>${esc(r.status||'ACTIVE')}</td></tr>`).join('')||'<tr><td colspan="5">No learners.</td></tr>'}</tbody></table></div></div>`;}catch(x){alert(x.message);}}};
+ cards.onclick=async event=>{
+  const open=event.target.closest('[data-qclass]'),pdf=event.target.closest('[data-qpdf]');
+  if(pdf){
+   const yearId=$('learnerFilterYear')?.value||state.years?.[0]?.id;
+   if(!yearId)return alert('Create or select an academic year before downloading a class register.');
+   const query=new URLSearchParams({academic_year_id:yearId});
+   openProtectedPdf(`/api/people/${sid}/classes/${pdf.dataset.qpdf}/pdf?${query}`).catch(error=>alert(error.message));return;
+  }
+  if(!open)return;
+  const detail=$('quickClassDetail');detail.innerHTML='<div class="notice">Loading class roster…</div>';
+  try{
+   const query=new URLSearchParams({class_id:open.dataset.qclass});
+   const yearId=$('learnerFilterYear')?.value||state.academicPeriod?.yearId;
+   if(yearId)query.set('academic_year_id',yearId);
+   const rows=await api(`/api/people/${sid}/learners?${query}`);
+   detail.innerHTML=`<div class="card-subsection"><div class="section-title"><h3>CLASS REGISTER</h3></div><div class="table-wrap"><table><thead><tr><th>#</th><th>ADM. NO.</th><th>ASSES. NO.</th><th>LEARNER</th><th>STATUS</th></tr></thead><tbody>${rows.map((row,index)=>`<tr><td>${index+1}</td><td>${esc(row.admission_no||'')}</td><td>${esc(row.assessment_no||'')}</td><td>${esc([row.first_name,row.middle_name,row.last_name].filter(Boolean).join(' '))}</td><td>${esc(row.status||'ACTIVE')}</td></tr>`).join('')||'<tr><td colspan="5">No learners.</td></tr>'}</tbody></table></div></div>`;
+  }catch(error){detail.innerHTML=`<div class="notice">${esc(error.message)}</div>`;}
+ };
 }
 async function renderTeacherControlWorkspace(){
  const box=$('pm24Data');const teachers=state.teachers||[],classes=state.classes||[],subjects=state.subjects||[],years=state.years||[];
@@ -2609,8 +2684,8 @@ async function renderCommunicationModule(){
    const learners=await api(`/api/reports/${sid}/class/${classId}/${yearId}/${termId}/learners`);
    opts($('cmLearner'),learners,x=>`${x.first_name||''} ${x.last_name||''} · ${x.admission_no||''}`,'Select learner');
   }catch(e){
-   if(isClassTeacher)opts($('cmLearner'),[],()=>{},'Unable to load assigned learners');
-   else opts($('cmLearner'),state.learners.filter(x=>String(x.class_id)===String(classId)),x=>`${x.first_name||''} ${x.last_name||''} · ${x.admission_no||''}`,'Select learner');
+   opts($('cmLearner'),[],()=>{},'Unable to load learners');
+   console.error('Communication learner list unavailable:',e.message);
   }
  };
  const loadHistory=async()=>{
@@ -2927,8 +3002,34 @@ async function renderSchoolFinanceModule(){
   }
  });
  $('sfAssignBtn').onclick=async()=>{const id=$('sfAssignStructure').value,schedule=assignmentSchedules.get(String(id)),button=$('sfAssignBtn');if(!schedule)return $('sfAssignMsg').textContent='Select a fee schedule first.';$('sfAssignMsg').textContent='Assigning every fee item to active learners…';setBusy(button,true,'Assigning…');try{const r=await api(`/api/finance/${sid}/structures/assign-schedule`,{method:'POST',body:{structure_ids:schedule.items.map(item=>item.id)}});$('sfAssignMsg').textContent=`${r.fee_items} fee item(s): ${r.assigned} charge(s) created for ${r.total_learners} learner(s); ${r.already_assigned} were already assigned.`;await reload();}catch(e){$('sfAssignMsg').textContent=e.message;}finally{setBusy(button,false);}};
- const loadPaymentLearners=()=>{const classId=$('sfPaymentClass').value,selected=classId==='__unassigned__'?(state.learners||[]).filter(l=>!l.class_id):(state.learners||[]).filter(l=>String(l.class_id)===String(classId));const learners=selected.filter(l=>l.is_active!==false&&String(l.status||'ACTIVE')!=='INACTIVE');opts($('sfPaymentLearner'),classId?learners:[],l=>`${l.admission_no||''} · ${[l.first_name,l.middle_name,l.last_name].filter(Boolean).join(' ')}`,'Select learner');$('sfPaymentLearner').disabled=!classId;$('sfManualAllocations').hidden=true;$('sfManualAllocations').innerHTML='';};
- const loadDiscountLearners=()=>{const classId=$('sfDiscountClass')?.value;if(!$('sfDiscountLearner'))return;const selected=classId==='__unassigned__'?(state.learners||[]).filter(l=>!l.class_id):(state.learners||[]).filter(l=>String(l.class_id)===String(classId));const learners=selected.filter(l=>l.is_active!==false&&String(l.status||'ACTIVE')!=='INACTIVE');opts($('sfDiscountLearner'),classId?learners:[],l=>`${l.admission_no||''} · ${[l.first_name,l.middle_name,l.last_name].filter(Boolean).join(' ')}`,'Select learner');$('sfDiscountLearner').disabled=!classId;opts($('sfDiscountItem'),[],()=>'', 'Select learner first');$('sfDiscountItem').disabled=true;};
+ const learnersForFinanceClass=async classId=>{
+  if(!classId)return [];
+  const query=new URLSearchParams({class_id:classId});
+  return api(`/api/people/${sid}/learners?${query}`);
+ };
+ let paymentLearnerRequest=0,discountLearnerRequest=0;
+ const loadPaymentLearners=async()=>{
+  const classId=$('sfPaymentClass').value,select=$('sfPaymentLearner'),request=++paymentLearnerRequest;
+  select.disabled=true;opts(select,[],()=>{},'Loading learners…');
+  $('sfManualAllocations').hidden=true;$('sfManualAllocations').innerHTML='';
+  try{
+   const learners=(await learnersForFinanceClass(classId)).filter(l=>l.is_active!==false&&String(l.status||'ACTIVE')!=='INACTIVE');
+   if(request!==paymentLearnerRequest||classId!==$('sfPaymentClass').value)return;
+   opts(select,learners,l=>`${l.admission_no||''} · ${[l.first_name,l.middle_name,l.last_name].filter(Boolean).join(' ')}`,'Select learner');
+   select.disabled=!classId;
+  }catch(error){if(request===paymentLearnerRequest){opts(select,[],()=>{},'Learners unavailable');$('sfPaymentMsg').textContent=error.message;}}
+ };
+ const loadDiscountLearners=async()=>{
+  const classId=$('sfDiscountClass')?.value,select=$('sfDiscountLearner'),request=++discountLearnerRequest;if(!select)return;
+  select.disabled=true;opts(select,[],()=>{},'Loading learners…');
+  try{
+   const learners=(await learnersForFinanceClass(classId)).filter(l=>l.is_active!==false&&String(l.status||'ACTIVE')!=='INACTIVE');
+   if(request!==discountLearnerRequest||classId!==$('sfDiscountClass')?.value)return;
+   opts(select,learners,l=>`${l.admission_no||''} · ${[l.first_name,l.middle_name,l.last_name].filter(Boolean).join(' ')}`,'Select learner');
+   select.disabled=!classId;
+  }catch(error){if(request===discountLearnerRequest){opts(select,[],()=>{},'Learners unavailable');$('sfDiscountMsg').textContent=error.message;}}
+  opts($('sfDiscountItem'),[],()=>'', 'Select learner first');$('sfDiscountItem').disabled=true;
+ };
  const loadFeeItems=async learnerId=>learnerId?api(`/api/finance/${sid}/learners/${encodeURIComponent(learnerId)}/fee-items`):[];
  const renderPaymentFeeItems=items=>{
   const box=$('sfManualAllocations');
@@ -2941,7 +3042,6 @@ async function renderSchoolFinanceModule(){
  $('sfDiscountClass')?.addEventListener('change',loadDiscountLearners);
  $('sfDiscountLearner')?.addEventListener('change',async()=>{const select=$('sfDiscountItem'),learnerId=$('sfDiscountLearner').value;select.disabled=true;select.innerHTML='<option value="">Loading fee items…</option>';try{const items=await loadFeeItems(learnerId);select.innerHTML='<option value="">Select fee item</option>'+items.map(item=>`<option value="${item.id}" data-balance="${Number(item.balance)}">${esc(item.fee_category||'Other')} · ${esc(item.description||'Fee item')} · KES ${fmt(item.balance)}</option>`).join('');select.disabled=!items.length;}catch(error){select.innerHTML=`<option value="">${esc(error.message)}</option>`;}});
  $('sfDiscountItem')?.addEventListener('change',()=>{const option=$('sfDiscountItem').selectedOptions[0],amount=$('sfDiscountAmount');amount.max=option?.dataset.balance||'';});
- $('sfPaymentClass').addEventListener('change',loadPaymentLearners);
  $('sfPaymentForm').addEventListener('reset',()=>queueMicrotask(()=>{$('sfPaymentAllocationMode').value='MANUAL';}));
  $('sfPaymentClass').addEventListener('change',loadPaymentLearners);
  $('sfPaymentForm').addEventListener('submit',async e=>{e.preventDefault();const msg=$('sfPaymentMsg'),button=e.submitter||e.currentTarget.querySelector('button[type="submit"]');if(button?.disabled)return;msg.textContent='Recording payment and preparing parent receipt…';setBusy(button,true,'Recording…');try{const b=Object.fromEntries(new FormData(e.target)),classId=$('sfPaymentClass').value;if(b.allocation_mode==='MANUAL')b.allocations=[...e.currentTarget.querySelectorAll('.sfItemAllocation')].filter(input=>!input.disabled&&Number(input.value)>0&&input.closest('tr')?.querySelector('.sfItemSelect')?.checked).map(input=>({charge_id:input.dataset.chargeId,amount:Number(input.value)}));const r=await api(`/api/finance/${sid}/payments`,{method:'POST',body:b}),n=r.notifications||{};msg.textContent=`Receipt ${r.payment.receipt_no} saved. Allocated: KES ${fmt(r.allocated)}; unallocated credit: KES ${fmt(r.unallocated)}. Parent receipt/statement SMS: ${n.sent||0} sent, ${n.queued||0} queued, ${n.failed||0} failed${n.skipped?'; no linked guardian with SMS consent and a phone number':''}${n.error?`; ${n.error}`:''}.`;e.target.reset();$('sfPaymentClass').value=classId;loadPaymentLearners();e.target.payment_date.value=new Date().toISOString().slice(0,10);await reload();}catch(x){msg.textContent=x.message;}finally{setBusy(button,false);}});
@@ -3411,7 +3511,19 @@ async function renderMarkProgressModule(){
 }
 async function renderAttendanceModule(){
  const box=$('pm24Data');const classes=roleAllowedClasses(state.classes||[]);const today=new Date().toISOString().slice(0,10);box.innerHTML=`<div class="analytics-panel"><h3>Daily attendance register</h3><div class="grid"><label>Date<input id="attDate" type="date" value="${today}"></label><label>Class<select id="attClass"><option value="">Select class…</option>${classes.map(c=>`<option value="${c.id}">${esc(c.name+' '+(c.stream||''))}</option>`).join('')}</select></label><label>Academic year<select id="attYear"><option value="${state.years?.[0]?.id||''}">${esc(state.years?.[0]?.year_label||'Select year')}</option></select></label></div><div class="card-subsection"><h3>Phone attendance · Scan or search</h3><p class="muted small">Select a class, then scan a learner ID barcode/QR code or enter the admission number. Camera scanning requires HTTPS and browser support. No fingerprints or face images are collected.</p><div class="actions"><input id="attScanCode" aria-label="Admission number or QR code" placeholder="Admission number / QR text" autocomplete="off"><button class="btn secondary" id="attFindLearner" type="button">MARK PRESENT</button><button class="btn secondary" id="attCameraToggle" type="button">START CAMERA</button></div><video id="attCameraVideo" autoplay muted playsinline style="display:none;max-width:100%;width:320px;border-radius:12px;margin-top:8px"></video><div id="attScanMessage" role="status" class="muted small"></div></div><div id="attRows" class="table-wrap"><div class="notice">Select a class.</div></div><button class="btn primary" id="saveAttendance">SAVE ATTENDANCE</button><span id="attMsg" class="muted small"></span></div>`;
- $('attClass').onchange=async()=>{const cls=$('attClass').value;if(!cls)return;$('attRows').innerHTML='<div class="notice">Loading learners…</div>';const ls=(state.learners||[]).filter(x=>String(x.class_id)===String(cls)&&String(x.status||'ACTIVE')==='ACTIVE');$('attRows').innerHTML=`<table><thead><tr><th>#</th><th>Learner</th><th>Admission</th><th>Status</th><th>Reason</th></tr></thead><tbody>${ls.map((l,i)=>`<tr data-id="${l.id}"><td>${i+1}</td><td>${esc([l.first_name,l.middle_name,l.last_name].filter(Boolean).join(' '))}</td><td>${esc(l.admission_no||'—')}</td><td><select class="attStatus"><option>PRESENT</option><option>ABSENT</option><option>LATE</option><option>EXCUSED</option></select></td><td><input class="attReason" placeholder="Optional"></td></tr>`).join('')||'<tr><td colspan="5">No learners in this class.</td></tr>'}</tbody></table>`;};
+ let attendanceRosterRequest=0;
+ $('attClass').onchange=async()=>{
+  const cls=$('attClass').value;if(!cls)return;
+  const request=++attendanceRosterRequest,yearId=$('attYear').value;
+  state.learners=[];$('attRows').innerHTML='<div class="notice">Loading learners…</div>';
+  try{
+   const query=new URLSearchParams({class_id:cls});if(yearId)query.set('academic_year_id',yearId);
+   const learners=await api(`/api/people/${sid}/learners?${query}`);
+   if(request!==attendanceRosterRequest||cls!==$('attClass').value)return;
+   state.learners=learners.filter(learner=>String(learner.status||'ACTIVE')==='ACTIVE');
+   $('attRows').innerHTML=`<table><thead><tr><th>#</th><th>Learner</th><th>Admission</th><th>Status</th><th>Reason</th></tr></thead><tbody>${state.learners.map((learner,index)=>`<tr data-id="${learner.id}"><td>${index+1}</td><td>${esc([learner.first_name,learner.middle_name,learner.last_name].filter(Boolean).join(' '))}</td><td>${esc(learner.admission_no||'—')}</td><td><select class="attStatus"><option>PRESENT</option><option>ABSENT</option><option>LATE</option><option>EXCUSED</option></select></td><td><input class="attReason" placeholder="Optional"></td></tr>`).join('')||'<tr><td colspan="5">No learners in this class.</td></tr>'}</tbody></table>`;
+  }catch(error){if(request===attendanceRosterRequest)$('attRows').innerHTML=`<div class="notice" role="alert">Unable to load attendance roster: ${esc(error.message)}</div>`;}
+ };
  let attStream=null,attScanTimer=null,attBusy=false;
  const stopAttCamera=()=>{if(attScanTimer)clearInterval(attScanTimer);attScanTimer=null;if(attStream)attStream.getTracks().forEach(t=>t.stop());attStream=null;const v=$('attCameraVideo');if(v){v.pause();v.srcObject=null;v.style.display='none';}const b=$('attCameraToggle');if(b)b.textContent='START CAMERA';};
  const markAttendanceCode=(raw)=>{const code=String(raw||'').trim();if(!code){$('attScanMessage').textContent='Enter or scan an admission number.';return false;}const cls=$('attClass').value;if(!cls){$('attScanMessage').textContent='Select a class first.';return false;}const learners=(state.learners||[]).filter(l=>String(l.class_id)===String(cls));const matches=learners.filter(l=>String(l.admission_no||'').trim().toLowerCase()===code.toLowerCase()||String(l.id)===code);if(matches.length!==1){$('attScanMessage').textContent=matches.length?'Duplicate admission number. Contact school administration.':'No matching learner in selected class.';return false;}const tr=[...document.querySelectorAll('#attRows tbody tr[data-id]')].find(tr=>tr.dataset.id===String(matches[0].id));if(!tr){$('attScanMessage').textContent='Learner is not in the active attendance register.';return false;}tr.querySelector('.attStatus').value='PRESENT';tr.style.outline='2px solid #16a34a';tr.scrollIntoView({block:'nearest',behavior:'smooth'});$('attScanMessage').textContent='Marked present: '+[matches[0].first_name,matches[0].last_name].filter(Boolean).join(' ')+'. Press SAVE ATTENDANCE to store the register.';$('attScanCode').value='';return true;};
@@ -3419,9 +3531,38 @@ async function renderAttendanceModule(){
  $('attScanCode').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();markAttendanceCode(e.target.value);}};
  $('attCameraToggle').onclick=async()=>{if(attStream){stopAttCamera();return;}if(!navigator.mediaDevices?.getUserMedia||!('BarcodeDetector' in window)){$('attScanMessage').textContent='This browser does not support camera barcode scanning. Enter the admission number instead.';return;}try{const detector=new BarcodeDetector({formats:['qr_code','code_128','code_39','ean_13']});attStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false});const v=$('attCameraVideo');v.srcObject=attStream;v.style.display='block';await v.play();$('attCameraToggle').textContent='STOP CAMERA';attScanTimer=setInterval(async()=>{if(attBusy||!attStream||v.readyState<2||!document.body.contains(v)){if(!document.body.contains(v))stopAttCamera();return;}attBusy=true;try{const found=await detector.detect(v);if(found.length&&markAttendanceCode(found[0].rawValue))stopAttCamera();}catch(e){console.warn('Barcode scan failed',e);}finally{attBusy=false;}},450);}catch(e){stopAttCamera();$('attScanMessage').textContent='Camera unavailable: '+e.message;}};
  $('attClass').addEventListener('change',stopAttCamera);
+ $('attYear').addEventListener('change',()=>{if($('attClass').value)$('attClass').dispatchEvent(new Event('change'));});
  $('saveAttendance').onclick=async()=>{const cls=$('attClass').value,y=$('attYear').value;if(!cls||!y)return alert('Select class and academic year.');const rows=[...document.querySelectorAll('#attRows tbody tr[data-id]')].map(tr=>({learner_id:tr.dataset.id,status:tr.querySelector('.attStatus').value,reason:tr.querySelector('.attReason').value}));try{const r=await api(`/api/operations/${sid}/attendance/bulk`,{method:'POST',body:{attendance_date:$('attDate').value,class_id:cls,academic_year_id:y,rows}});$('attMsg').textContent=`Saved ${r.saved} attendance records.`;}catch(e){$('attMsg').textContent=e.message;}};
 }
-async function renderDisciplineModule(){const box=$('pm24Data');box.innerHTML=`<div class="analytics-panel"><h3>Discipline register</h3><form id="discForm" class="grid"><label>Learner<select name="learner_id" required><option value="">Select learner…</option>${(state.learners||[]).map(l=>`<option value="${l.id}">${esc([l.first_name,l.last_name].filter(Boolean).join(' '))} · ${esc(l.admission_no||'')}</option>`).join('')}</select></label><label>Title<input name="title" required></label><label>Category<input name="category" value="GENERAL"></label><label>Severity<select name="severity"><option>LOW</option><option>MEDIUM</option><option>HIGH</option><option>CRITICAL</option></select></label><label>Description<textarea name="description"></textarea></label><button class="btn primary">RECORD CASE</button></form><div id="discList" class="table-wrap"></div></div>`;const load=async()=>{const d=await api(`/api/operations/${sid}/discipline`);$('discList').innerHTML=`<table><thead><tr><th>Date</th><th>Learner</th><th>Title</th><th>Severity</th><th>Status</th><th>Action</th></tr></thead><tbody>${d.map(x=>`<tr><td>${esc(x.case_date)}</td><td>${esc(x.first_name+' '+x.last_name)}</td><td>${esc(x.title)}</td><td>${esc(x.severity)}</td><td>${esc(x.status)}</td><td>${esc(x.action_taken||'—')}</td></tr>`).join('')||'<tr><td colspan="6">No discipline cases recorded.</td></tr>'}</tbody></table>`};$('discForm').onsubmit=async e=>{e.preventDefault();try{await api(`/api/operations/${sid}/discipline`,{method:'POST',body:Object.fromEntries(new FormData(e.target))});e.target.reset();await load();}catch(x){alert(x.message)}};await load();}
+async function renderDisciplineModule(){
+ const box=$('pm24Data'),classes=roleAllowedClasses(state.classes||[]);
+ box.innerHTML=`<div class="analytics-panel"><h3>Discipline register</h3><form id="discForm" class="grid"><label>Class<select id="discClass" required><option value="">Select class…</option>${classes.map(c=>`<option value="${c.id}">${esc(c.name+' '+(c.stream||''))}</option>`).join('')}</select></label><label>Learner<select id="discLearner" name="learner_id" required disabled><option value="">Select a class first</option></select></label><label>Title<input name="title" required></label><label>Category<input name="category" value="GENERAL"></label><label>Severity<select name="severity"><option>LOW</option><option>MEDIUM</option><option>HIGH</option><option>CRITICAL</option></select></label><label>Description<textarea name="description"></textarea></label><button class="btn primary">RECORD CASE</button></form><div id="discRosterMessage" class="muted small" role="status"></div><div id="discList" class="table-wrap"></div></div>`;
+ let rosterRequest=0;
+ $('discClass').onchange=async()=>{
+  const classId=$('discClass').value,select=$('discLearner'),request=++rosterRequest;
+  select.disabled=true;opts(select,[],()=>{},'Loading learners…');
+  $('discRosterMessage').textContent='';
+  if(!classId){opts(select,[],()=>{},'Select a class first');return;}
+  try{
+   const query=new URLSearchParams({class_id:classId});
+   const learners=await api(`/api/people/${sid}/learners?${query}`);
+   if(request!==rosterRequest)return;
+   opts(select,learners.filter(l=>l.is_active!==false),l=>`${[l.first_name,l.middle_name,l.last_name].filter(Boolean).join(' ')} · ${l.admission_no||''}`,'Select learner');
+   select.disabled=!learners.length;
+   if(!learners.length)$('discRosterMessage').textContent='No active learners are available in this class.';
+  }catch(error){if(request===rosterRequest)$('discRosterMessage').textContent=`Unable to load class learners: ${error.message}`;}
+ };
+ const load=async()=>{
+  const data=await api(`/api/operations/${sid}/discipline`);
+  $('discList').innerHTML=`<table><thead><tr><th>Date</th><th>Learner</th><th>Title</th><th>Severity</th><th>Status</th><th>Action</th></tr></thead><tbody>${data.map(x=>`<tr><td>${esc(x.case_date)}</td><td>${esc(x.first_name+' '+x.last_name)}</td><td>${esc(x.title)}</td><td>${esc(x.severity)}</td><td>${esc(x.status)}</td><td>${esc(x.action_taken||'—')}</td></tr>`).join('')||'<tr><td colspan="6">No discipline cases recorded.</td></tr>'}</tbody></table>`;
+ };
+ $('discForm').onsubmit=async event=>{
+  event.preventDefault();
+  try{await api(`/api/operations/${sid}/discipline`,{method:'POST',body:Object.fromEntries(new FormData(event.currentTarget))});event.currentTarget.reset();$('discLearner').disabled=true;opts($('discLearner'),[],()=>{},'Select a class first');await load();}
+  catch(error){alert(error.message);}
+ };
+ await load();
+}
 async function renderInventoryModule(){const box=$('pm24Data');box.innerHTML=`<div class="analytics-panel"><h3>Inventory / assets register</h3><form id="invForm" class="grid"><label>Asset code<input name="asset_code"></label><label>Item name<input name="name" required></label><label>Category<input name="category" value="GENERAL"></label><label>Quantity<input name="quantity" type="number" step="0.01" value="0"></label><label>Unit cost<input name="unit_cost" type="number" step="0.01" value="0"></label><label>Location<input name="location"></label><button class="btn primary">ADD ASSET</button></form><div id="invList" class="table-wrap"></div></div>`;const load=async()=>{const d=await api(`/api/operations/${sid}/inventory`);$('invList').innerHTML=`<table><thead><tr><th>Code</th><th>Item</th><th>Category</th><th>Qty</th><th>Unit cost</th><th>Location</th><th>Condition</th></tr></thead><tbody>${d.map(x=>`<tr><td>${esc(x.asset_code||'—')}</td><td>${esc(x.name)}</td><td>${esc(x.category)}</td><td>${x.quantity}</td><td>${Number(x.unit_cost).toFixed(2)}</td><td>${esc(x.location||'—')}</td><td>${esc(x.condition_status)}</td></tr>`).join('')||'<tr><td colspan="7">No assets recorded.</td></tr>'}</tbody></table>`};$('invForm').onsubmit=async e=>{e.preventDefault();try{await api(`/api/operations/${sid}/inventory`,{method:'POST',body:Object.fromEntries(new FormData(e.target))});e.target.reset();await load();}catch(x){alert(x.message)}};await load();}
 async function generateSchoolTimetable(){
  const out=$('ttGeneratorStatus');
@@ -3775,7 +3916,31 @@ async function renderTimetableWorkspace(){
   $('ttRetry').onclick=()=>renderTimetableWorkspace();
  }
 }
-async function renderExportModule(){const d=await api(`/api/operations/${sid}/export/summary`);$('pm24Data').innerHTML=`<div class="analytics-kpis"><div class="analytics-kpi"><span>Learners</span><strong>${d.learners.length}</strong></div><div class="analytics-kpi"><span>Teachers</span><strong>${d.teachers.length}</strong></div><div class="analytics-kpi"><span>Classes</span><strong>${d.classes.length}</strong></div><div class="analytics-kpi"><span>Subjects</span><strong>${d.subjects.length}</strong></div></div><div class="notice">This export is scoped to the selected school and contains the connected academic/people/assignment dataset.</div><button class="btn primary" id="downloadSchoolExport">DOWNLOAD SCHOOL EXPORT (JSON)</button>`;$('downloadSchoolExport').onclick=()=>{const blob=new Blob([JSON.stringify(d,null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`ZELIMU-CBC-${String(d.school?.code||'SCHOOL').replace(/[^A-Z0-9_-]/gi,'-')}-EXPORT.json`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);};}
+async function renderExportModule(){
+ const [overview,classes,subjects]=await Promise.all([
+  api(`/api/school/${sid}/overview`),
+  api(`/api/people/${sid}/classes`),
+  api(`/api/people/${sid}/subjects`)
+ ]);
+ $('pm24Data').innerHTML=`<div class="analytics-kpis"><div class="analytics-kpi"><span>Learners</span><strong>${Number(overview.learner_count)||0}</strong></div><div class="analytics-kpi"><span>Teachers</span><strong>${Number(overview.teacher_count)||0}</strong></div><div class="analytics-kpi"><span>Classes</span><strong>${classes.length}</strong></div><div class="analytics-kpi"><span>Subjects</span><strong>${subjects.length}</strong></div></div><div class="notice">This export is scoped to the selected school and streams the connected academic/people/assignment dataset.</div><button class="btn primary" id="downloadSchoolExport">DOWNLOAD SCHOOL EXPORT (JSON)</button>`;
+ $('downloadSchoolExport').onclick=async event=>{
+  const button=event.currentTarget;setBusy(button,true,'Preparing export…');
+  try{
+   const response=await fetch(`/api/operations/${encodeURIComponent(sid)}/export/summary`,{headers:{Authorization:'Bearer '+localStorage.getItem('token')}});
+   if(!response.ok){const body=await response.json().catch(()=>({}));throw new Error(body.error||`Export failed (HTTP ${response.status}).`);}
+   const schoolName=String(overview.code||overview.template_code||overview.name||'SCHOOL').replace(/[^A-Z0-9_-]/gi,'-');
+   const filename=`ZELIMU-CBC-${schoolName}-EXPORT.json`;
+   if(window.showSaveFilePicker&&response.body){
+    const handle=await window.showSaveFilePicker({suggestedName:filename,types:[{description:'JSON export',accept:{'application/json':['.json']}}]});
+    await response.body.pipeTo(await handle.createWritable());
+   }else{
+    const blob=await response.blob(),url=URL.createObjectURL(blob),link=document.createElement('a');
+    link.href=url;link.download=filename;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),4000);
+   }
+  }catch(error){if(error.name!=='AbortError')alert(error.message);}
+  finally{if(button.isConnected)setBusy(button,false);}
+ };
+}
 async function renderAuditModule(){const d=await api(`/api/operations/${sid}/audit`);$('pm24Data').innerHTML=`<div class="table-wrap"><table><thead><tr><th>Time</th><th>User</th><th>Action</th><th>Entity</th><th>Details</th></tr></thead><tbody>${d.map(x=>`<tr><td>${esc(new Date(x.created_at).toLocaleString())}</td><td>${esc(x.email||'—')}</td><td>${esc(x.action)}</td><td>${esc(x.entity_type||'—')}</td><td>${esc(JSON.stringify(x.details||{}))}</td></tr>`).join('')||'<tr><td colspan="5">No audit events recorded.</td></tr>'}</tbody></table></div>`;}
 window.zelimuRefreshAssessmentSetup=loadAssessmentClassSubjects;
 window.zelimuRefreshVisibleModule=refreshVisibleModule;

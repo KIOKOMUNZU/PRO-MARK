@@ -983,6 +983,7 @@ router.get('/:schoolId/learners',schoolBoundary,async(req,res)=>{
  try{
   const role=String(req.user.role||'').toUpperCase();
   const sid=req.params.schoolId,yearId=String(req.query.academic_year_id||''),params=[sid];
+  const paginated=Object.prototype.hasOwnProperty.call(req.query,'limit');
   if(yearId)await assertBelongs('academic_years',yearId,sid);
   let yearJoin='',classExpr='l.class_id',yearParam='';
   if(yearId){
@@ -1002,7 +1003,50 @@ router.get('/:schoolId/learners',schoolBoundary,async(req,res)=>{
    const subjectTeacher=`EXISTS (SELECT 1 FROM teacher_subject_assignments tsa JOIN teachers tt ON tt.id=tsa.teacher_id AND tt.school_id=tsa.school_id WHERE tsa.school_id=l.school_id AND tsa.class_id=${classExpr} AND tt.user_id=${userParam} AND tsa.academic_year_id=${assignmentYear} AND COALESCE(tsa.is_active,true)=true)`;
    extra=role==='CLASS_TEACHER'?` AND ${classTeacher}`:` AND (${classTeacher} OR ${subjectTeacher})`;
   }
-  res.json((await db.query(`SELECT l.*,cl.name class_name,cl.stream,lv.name level_name,ss.name section_name FROM learners l ${yearJoin} LEFT JOIN classes cl ON cl.id=${classExpr} LEFT JOIN school_levels lv ON lv.id=cl.school_level_id LEFT JOIN school_sections ss ON ss.id=lv.school_section_id WHERE l.school_id=$1${extra} ORDER BY LOWER(CONCAT_WS(' ',l.first_name,l.middle_name,l.last_name)),l.id`,params)).rows);
+  const filters=[`l.school_id=$1`,extra.slice(5)];
+  const classId=String(req.query.class_id||'');
+  if(classId==='__unassigned__')filters.push(`${classExpr} IS NULL`);
+  else if(classId){params.push(classId);filters.push(`${classExpr}=$${params.length}`);}
+  const status=String(req.query.status||'').trim().toUpperCase();
+  if(status){params.push(status);filters.push(`upper(COALESCE(l.status,'ACTIVE'))=$${params.length}`);}
+  const search=String(req.query.search||'').trim();
+  if(search){
+   params.push(`%${search}%`);
+   filters.push(`concat_ws(' ',l.first_name,l.middle_name,l.last_name,l.admission_no) ILIKE $${params.length}`);
+  }
+  const where=filters.filter(Boolean).join(' AND ');
+  const select=`SELECT l.*,cl.name class_name,cl.stream,lv.name level_name,ss.name section_name
+    FROM learners l ${yearJoin}
+    LEFT JOIN classes cl ON cl.id=${classExpr}
+    LEFT JOIN school_levels lv ON lv.id=cl.school_level_id
+    LEFT JOIN school_sections ss ON ss.id=lv.school_section_id
+    WHERE ${where}`;
+  if(!paginated){
+   res.json((await db.query(`${select} ORDER BY LOWER(CONCAT_WS(' ',l.first_name,l.middle_name,l.last_name)),l.id`,params)).rows);
+   return;
+  }
+  const pageSize=Math.min(200,Math.max(1,Number.parseInt(req.query.limit,10)||50));
+  const offset=Math.min(1000000,Math.max(0,Number.parseInt(req.query.offset,10)||0));
+  const rows=(await db.query(`${select}
+    ORDER BY LOWER(CONCAT_WS(' ',l.first_name,l.middle_name,l.last_name)),l.id
+    LIMIT $${params.length+1} OFFSET $${params.length+2}`,
+  [...params,pageSize+1,offset])).rows;
+  const hasMore=rows.length>pageSize;
+  if(hasMore)rows.pop();
+  const countParams=[...params];
+  const countWhere=filters.filter(Boolean).join(' AND ');
+  const countSelect=`SELECT COUNT(DISTINCT l.id)::int total
+    FROM learners l ${yearJoin}
+    LEFT JOIN classes cl ON cl.id=${classExpr}
+    WHERE ${countWhere}`;
+  const count=(await db.query(countSelect,countParams)).rows[0]?.total||0;
+  res.json({
+   rows,
+   page_size:pageSize,
+   offset,
+   has_more:hasMore,
+   total:Number(count)||0
+  });
  }catch(e){res.status(e.status||500).json({error:e.status?e.message:'Unable to load learners'});}
 });
 router.post('/:schoolId/learners',schoolBoundary,roles('SCHOOL_ADMIN','ADMIN','CLASS_TEACHER','SENIOR_TEACHER'),async(req,res)=>{const b=req.body,sid=req.params.schoolId,c=await db.pool.connect();try{await c.query('BEGIN');if(!clean(b.first_name)||!clean(b.last_name))return res.status(400).json({error:'First name and last name are required'});if(b.class_id){await assertBelongs('classes',b.class_id,sid);const destination=(await c.query('SELECT id,is_active FROM classes WHERE id=$1 AND school_id=$2 FOR UPDATE',[b.class_id,sid])).rows[0];if(!destination||destination.is_active===false)return res.status(409).json({error:'Cannot enroll a learner in a closed class. Choose an active destination class.'});}if(req.user.role==='CLASS_TEACHER'){if(!b.class_id)return res.status(400).json({error:'Class Teacher must select the assigned class.'});const ok=(await db.query(`SELECT 1 FROM class_teacher_assignments a JOIN teachers t ON t.id=a.teacher_id WHERE a.school_id=$1 AND t.user_id=$2 AND a.class_id=$3 AND a.academic_year_id=$4 AND (a.term_id=$5 OR a.term_id IS NULL) LIMIT 1`,[sid,req.user.user_id,b.class_id,b.academic_year_id,b.term_id||null])).rows[0];if(!ok)return res.status(403).json({error:'You can only add learners to a class assigned to you as Class Teacher.'});}if(b.academic_year_id)await assertBelongs('academic_years',b.academic_year_id,sid);

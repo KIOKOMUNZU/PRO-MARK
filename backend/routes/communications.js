@@ -1982,13 +1982,85 @@ router.get('/:schoolId/analytics',schoolBoundary,roles('SCHOOL_ADMIN','ADMIN','H
   const classes=(await db.query(`SELECT c.id,c.name,c.stream,COUNT(DISTINCT m.learner_id)::int learners,ROUND(AVG((m.mark/NULLIF(a.max_mark,0))*100.0),2) average FROM classes c LEFT JOIN marks m ON m.class_id=c.id AND m.school_id=$1 AND m.academic_year_id=$2 AND m.term_id=$3 AND m.mark IS NOT NULL LEFT JOIN assessments a ON a.id=m.assessment_id WHERE c.school_id=$1 ${level?'AND c.school_level_id=$4':''}${cls?` AND c.id=$${level?5:4}`:''} GROUP BY c.id,c.name,c.stream ORDER BY average DESC NULLS LAST`,params)).rows;
   const streams=(await db.query(`SELECT COALESCE(NULLIF(c.stream,''),'Main') stream,c.name class_name,COUNT(DISTINCT m.learner_id)::int learners,ROUND(AVG((m.mark/NULLIF(a.max_mark,0))*100.0),2) average FROM classes c JOIN marks m ON m.class_id=c.id AND m.school_id=$1 AND m.academic_year_id=$2 AND m.term_id=$3 AND m.mark IS NOT NULL JOIN assessments a ON a.id=m.assessment_id WHERE c.school_id=$1${level?' AND c.school_level_id=$4':''}${cls?` AND c.id=$${level?5:4}`:''} GROUP BY c.id,c.name,c.stream ORDER BY average DESC NULLS LAST`,params)).rows;
   const gender=(await db.query(`SELECT COALESCE(NULLIF(l.gender,''),'Not specified') gender,COUNT(DISTINCT l.id)::int learners,ROUND(AVG((m.mark/NULLIF(a.max_mark,0))*100.0),2) average FROM learners l JOIN marks m ON m.learner_id=l.id JOIN assessments a ON a.id=m.assessment_id JOIN classes c ON c.id=m.class_id WHERE l.school_id=$1 AND m.academic_year_id=$2 AND m.term_id=$3 AND m.mark IS NOT NULL${where} GROUP BY COALESCE(NULLIF(l.gender,''),'Not specified') ORDER BY average DESC`,params)).rows;
-  const learnerSubjects=(await db.query(`SELECT l.id learner_id,CONCAT_WS(' ',l.first_name,l.middle_name,l.last_name) learner_name,l.gender,c.name class_name,c.stream,s.id subject_id,s.name subject_name,AVG((m.mark/NULLIF(a.max_mark,0))*100.0) average FROM marks m JOIN learners l ON l.id=m.learner_id JOIN assessments a ON a.id=m.assessment_id JOIN subjects s ON s.id=m.subject_id JOIN classes c ON c.id=m.class_id WHERE m.school_id=$1 AND m.academic_year_id=$2 AND m.term_id=$3 AND m.mark IS NOT NULL${where} GROUP BY l.id,l.first_name,l.middle_name,l.last_name,l.gender,c.name,c.stream,s.id,s.name`,params)).rows;
   const gradingSystem=(await db.query(`SELECT gs.id FROM grading_systems gs LEFT JOIN assessment_configurations ac ON ac.grading_system_id=gs.id AND ac.school_id=$1 WHERE gs.school_id=$1 AND gs.is_active=true AND (ac.level_id IS NULL OR ac.level_id=(SELECT school_level_id FROM classes WHERE id=$2 AND school_id=$1)) AND (ac.section_id IS NULL OR ac.section_id=(SELECT ss.id FROM school_sections ss JOIN school_levels sl ON sl.school_section_id=ss.id JOIN classes cc ON cc.school_level_id=sl.id WHERE cc.id=$2 AND cc.school_id=$1 LIMIT 1)) AND (ac.subject_id IS NULL AND ac.assessment_id IS NULL) ORDER BY (ac.level_id IS NOT NULL) DESC,(ac.section_id IS NOT NULL) DESC,gs.id LIMIT 1`,[sid,cls||null])).rows[0]?.id||null;
   const gradingResult=gradingSystem?await db.query(`SELECT gb.label,gb.min_mark,gb.max_mark,gb.points,gb.descriptor,gb.remark FROM grading_bands gb WHERE gb.grading_system_id=$1 ORDER BY gb.min_mark DESC`,[gradingSystem]):{rows:[]}; const grading=Array.isArray(gradingResult?.rows)?gradingResult.rows:[];
   const gradeFor=v=>{const n=Number(v);if(!Number.isFinite(n))return null;return grading.find(g=>n>=Number(g.min_mark)&&n<=Number(g.max_mark))||null;};
-  const learnerMap=new Map();for(const r of learnerSubjects){if(!learnerMap.has(r.learner_id))learnerMap.set(r.learner_id,{learner_id:r.learner_id,learner_name:r.learner_name,gender:r.gender,class_name:r.class_name,stream:r.stream,subjects:[]});learnerMap.get(r.learner_id).subjects.push({subject_id:r.subject_id,subject_name:r.subject_name,average:Number(r.average)});}
-  const learnerAverages=Array.from(learnerMap.values()).map(l=>({...l,average:l.subjects.length?l.subjects.reduce((a,b)=>a+b.average,0)/l.subjects.length:null}));
-  const distribution={};for(const l of learnerAverages){const g=gradeFor(l.average);if(g)distribution[g.label]=(distribution[g.label]||0)+1;}
+  const gradeParam=params.length+1;
+  const learnerAnalytics=(await db.query(`
+    WITH learner_subject_scores AS MATERIALIZED (
+      SELECT l.id learner_id,CONCAT_WS(' ',l.first_name,l.middle_name,l.last_name) learner_name,
+        l.gender,c.name class_name,c.stream,s.id subject_id,s.name subject_name,
+        AVG((m.mark/NULLIF(a.max_mark,0))*100.0) average
+      FROM marks m
+      JOIN learners l ON l.id=m.learner_id
+      JOIN assessments a ON a.id=m.assessment_id
+      JOIN subjects s ON s.id=m.subject_id
+      JOIN classes c ON c.id=m.class_id
+      WHERE m.school_id=$1 AND m.academic_year_id=$2 AND m.term_id=$3 AND m.mark IS NOT NULL${where}
+      GROUP BY l.id,l.first_name,l.middle_name,l.last_name,l.gender,c.name,c.stream,s.id,s.name
+    ), learner_scores AS (
+      SELECT learner_id,max(learner_name) learner_name,max(gender) gender,max(class_name) class_name,
+        max(stream) stream,avg(average) average
+      FROM learner_subject_scores GROUP BY learner_id
+    ), learner_grades AS (
+      SELECT ls.*,gb.label grade
+      FROM learner_scores ls
+      LEFT JOIN LATERAL (
+        SELECT label FROM grading_bands
+        WHERE grading_system_id=$${gradeParam} AND ls.average BETWEEN min_mark AND max_mark
+        ORDER BY min_mark DESC LIMIT 1
+      ) gb ON true
+    ), ranked_subjects AS (
+      SELECT scores.*,gb.label grade,
+        row_number() OVER(PARTITION BY scores.subject_id ORDER BY scores.average DESC,scores.learner_name) rank
+      FROM learner_subject_scores scores
+      LEFT JOIN LATERAL (
+        SELECT label FROM grading_bands
+        WHERE grading_system_id=$${gradeParam} AND scores.average BETWEEN min_mark AND max_mark
+        ORDER BY min_mark DESC LIMIT 1
+      ) gb ON true
+    ), subject_tops AS (
+      SELECT subject_id,subject_name,
+        jsonb_agg(jsonb_build_object('learner_id',learner_id,'learner_name',learner_name,
+          'class_name',class_name,'stream',stream,'average',round(average::numeric,2),
+          'grade',COALESCE(grade,''),'rank',rank) ORDER BY rank) learners
+      FROM ranked_subjects WHERE rank<=10 GROUP BY subject_id,subject_name
+    ), gender_subjects AS (
+      SELECT subject_id,subject_name,COALESCE(NULLIF(gender,''),'Not specified') gender,
+        count(*)::int learners,round(avg(average)::numeric,2) average
+      FROM learner_subject_scores GROUP BY subject_id,subject_name,COALESCE(NULLIF(gender,''),'Not specified')
+    ), subject_grades AS (
+      SELECT scores.subject_id,scores.subject_name,COALESCE(gb.label,'Ungraded') grade,count(*)::int total
+      FROM learner_subject_scores scores
+      LEFT JOIN LATERAL (
+        SELECT label FROM grading_bands
+        WHERE grading_system_id=$${gradeParam} AND scores.average BETWEEN min_mark AND max_mark
+        ORDER BY min_mark DESC LIMIT 1
+      ) gb ON true
+      GROUP BY scores.subject_id,scores.subject_name,COALESCE(gb.label,'Ungraded')
+    )
+    SELECT
+      (SELECT COALESCE(jsonb_object_agg(label,learners),'{}'::jsonb)
+       FROM (SELECT grade label,count(*)::int learners FROM learner_grades
+         WHERE grade IS NOT NULL GROUP BY grade) grade_counts) grade_distribution,
+      (SELECT COALESCE(jsonb_agg(to_jsonb(top_learners)),'[]'::jsonb)
+       FROM (SELECT learner_id,learner_name,gender,class_name,stream,average
+         FROM learner_scores ORDER BY average DESC NULLS LAST,learner_name LIMIT 20) top_learners) learner_averages,
+      (SELECT COALESCE(jsonb_agg(to_jsonb(subject_tops) ORDER BY subject_name),'[]'::jsonb)
+       FROM subject_tops) subject_top_learners,
+      (SELECT COALESCE(jsonb_agg(to_jsonb(gender_subjects) ORDER BY subject_name,gender),'[]'::jsonb)
+       FROM gender_subjects) gender_by_subject,
+      (SELECT COALESCE(jsonb_agg(jsonb_build_object('subject_id',subject_id,'subject_name',subject_name,
+          'total',total,'grades',grades) ORDER BY subject_name),'[]'::jsonb)
+       FROM (SELECT subject_id,subject_name,sum(total)::int total,
+          jsonb_object_agg(grade,total) grades
+         FROM subject_grades GROUP BY subject_id,subject_name) grade_summary) subject_grade_distribution`,
+  [...params,gradingSystem])).rows[0]||{};
+  const distribution=learnerAnalytics.grade_distribution||{};
+  const learnerAverages=learnerAnalytics.learner_averages||[];
+  const subject_top_learners=learnerAnalytics.subject_top_learners||[];
+  const gender_by_subject=learnerAnalytics.gender_by_subject||[];
+  const subject_grade_distribution=learnerAnalytics.subject_grade_distribution||[];
   let targetRows=[];
   try{targetRows=(await db.query(`SELECT s.id subject_id,s.name subject_name,AVG(ac.target_mark) target_mark,AVG(x.average) achievement FROM assessment_configurations ac JOIN subjects s ON s.id=ac.subject_id JOIN LATERAL (SELECT AVG((m.mark/NULLIF(a.max_mark,0))*100.0) average FROM marks m JOIN assessments a ON a.id=m.assessment_id WHERE m.school_id=ac.school_id AND m.subject_id=ac.subject_id AND m.academic_year_id=$2 AND m.term_id=$3 AND m.mark IS NOT NULL) x ON true WHERE ac.school_id=$1 AND ac.target_mark IS NOT NULL GROUP BY s.id,s.name ORDER BY achievement DESC NULLS LAST`,[sid,y,t])).rows}catch{}
   // Compare with the immediately preceding term in the same academic year where one exists.
@@ -2009,25 +2081,39 @@ router.get('/:schoolId/analytics',schoolBoundary,roles('SCHOOL_ADMIN','ADMIN','H
   let subjectTrends=[],classTrends=[],learnerTrajectories=[],topImprovers=[],topDecliners=[];
   try{subjectTrends=(await db.query(`SELECT tm.term_no,tm.name term_name,s.id subject_id,s.code subject_code,s.name subject_name,ROUND(AVG((m.mark/NULLIF(a.max_mark,0))*100.0),2) average,COUNT(DISTINCT m.learner_id)::int learners FROM terms tm JOIN marks m ON m.term_id=tm.id AND m.school_id=$1 AND m.academic_year_id=$2 AND m.mark IS NOT NULL JOIN assessments a ON a.id=m.assessment_id JOIN subjects s ON s.id=m.subject_id JOIN classes c ON c.id=m.class_id WHERE tm.school_id=$1 AND tm.academic_year_id=$2 ${level?'AND c.school_level_id=$3':''}${cls?` AND c.id=$${level?4:3}`:''}${teacherFilter?` AND EXISTS (SELECT 1 FROM teacher_subject_assignments tsa WHERE tsa.school_id=m.school_id AND tsa.teacher_id=$${(level?1:0)+(cls?1:0)+4} AND tsa.subject_id=m.subject_id AND tsa.class_id=m.class_id AND tsa.academic_year_id=m.academic_year_id AND (tsa.term_id=m.term_id OR tsa.term_id IS NULL) AND COALESCE(tsa.is_active,true))`:''} GROUP BY tm.term_no,tm.name,s.id,s.code,s.name ORDER BY s.name,tm.term_no`,[sid,y,...(level?[level]:[]),...(cls?[cls]:[]),...(teacherFilter?[teacherFilter]:[])])).rows}catch{}
   try{classTrends=(await db.query(`SELECT tm.term_no,tm.name term_name,c.id class_id,c.name class_name,c.stream,ROUND(AVG((m.mark/NULLIF(a.max_mark,0))*100.0),2) average,COUNT(DISTINCT m.learner_id)::int learners FROM terms tm JOIN marks m ON m.term_id=tm.id AND m.school_id=$1 AND m.academic_year_id=$2 AND m.mark IS NOT NULL JOIN assessments a ON a.id=m.assessment_id JOIN classes c ON c.id=m.class_id WHERE tm.school_id=$1 AND tm.academic_year_id=$2 ${level?'AND c.school_level_id=$3':''}${cls?` AND c.id=$${level?4:3}`:''} GROUP BY tm.term_no,tm.name,c.id,c.name,c.stream ORDER BY c.name,c.stream,tm.term_no`,[sid,y,...(level?[level]:[]),...(cls?[cls]:[])])).rows}catch{}
-  try{learnerTrajectories=(await db.query(`SELECT l.id learner_id,CONCAT_WS(' ',l.first_name,l.middle_name,l.last_name) learner_name,c.name class_name,c.stream,tm.term_no,tm.name term_name,ROUND(AVG((m.mark/NULLIF(a.max_mark,0))*100.0),2) average FROM learners l JOIN marks m ON m.learner_id=l.id JOIN assessments a ON a.id=m.assessment_id JOIN terms tm ON tm.id=m.term_id JOIN classes c ON c.id=m.class_id WHERE l.school_id=$1 AND m.academic_year_id=$2 AND m.mark IS NOT NULL ${level?'AND c.school_level_id=$3':''}${cls?` AND c.id=$${level?4:3}`:''} GROUP BY l.id,l.first_name,l.middle_name,l.last_name,c.name,c.stream,tm.term_no,tm.name ORDER BY learner_name,tm.term_no`,[sid,y,...(level?[level]:[]),...(cls?[cls]:[])])).rows}catch{}
-  const trajectoryMap=new Map();for(const r of learnerTrajectories){if(!trajectoryMap.has(r.learner_id))trajectoryMap.set(r.learner_id,{learner_id:r.learner_id,learner_name:r.learner_name,class_name:r.class_name,stream:r.stream,terms:[]});trajectoryMap.get(r.learner_id).terms.push({term_no:r.term_no,term_name:r.term_name,average:r.average==null?null:Number(r.average)});}learnerTrajectories=[...trajectoryMap.values()].map(x=>{const ts=x.terms.slice().sort((a,b)=>a.term_no-b.term_no),first=ts.find(v=>v.average!=null),last=[...ts].reverse().find(v=>v.average!=null);return {...x,change:first&&last&&first!==last?Number(last.average)-Number(first.average):null};});
+  try{
+    learnerTrajectories=(await db.query(`WITH learner_terms AS (
+      SELECT l.id learner_id,CONCAT_WS(' ',l.first_name,l.middle_name,l.last_name) learner_name,
+        c.name class_name,c.stream,tm.term_no,tm.name term_name,
+        ROUND(AVG((m.mark/NULLIF(a.max_mark,0))*100.0),2) average
+      FROM learners l JOIN marks m ON m.learner_id=l.id
+      JOIN assessments a ON a.id=m.assessment_id
+      JOIN terms tm ON tm.id=m.term_id JOIN classes c ON c.id=m.class_id
+      WHERE l.school_id=$1 AND m.academic_year_id=$2 AND m.mark IS NOT NULL
+        ${level?'AND c.school_level_id=$3':''}${cls?` AND c.id=$${level?4:3}`:''}
+      GROUP BY l.id,l.first_name,l.middle_name,l.last_name,c.name,c.stream,tm.term_no,tm.name
+    ), trajectories AS (
+      SELECT learner_id,max(learner_name) learner_name,max(class_name) class_name,max(stream) stream,
+        jsonb_agg(jsonb_build_object('term_no',term_no,'term_name',term_name,'average',average)
+          ORDER BY term_no) terms,
+        (array_agg(average ORDER BY term_no))[1] first_average,
+        (array_agg(average ORDER BY term_no DESC))[1] last_average
+      FROM learner_terms GROUP BY learner_id
+    ), scored AS (
+      SELECT *,last_average-first_average change FROM trajectories
+    ), ranked AS (
+      SELECT *,row_number() OVER(ORDER BY change DESC NULLS LAST,learner_name) best_rank,
+        row_number() OVER(ORDER BY change ASC NULLS LAST,learner_name) worst_rank
+      FROM scored
+    )
+    SELECT learner_id,learner_name,class_name,stream,terms,change
+    FROM ranked WHERE best_rank<=100 OR worst_rank<=100 ORDER BY learner_name`,
+    [sid,y,...(level?[level]:[]),...(cls?[cls]:[])])).rows;
+  }catch(error){console.error('Learner trajectory analytics failed:',error);throw error;}
+  learnerTrajectories=learnerTrajectories.map(row=>({...row,change:row.change==null?null:Number(row.change)}));
   topImprovers=learnerTrajectories.filter(x=>x.change!=null).sort((a,b)=>b.change-a.change).slice(0,20);topDecliners=learnerTrajectories.filter(x=>x.change!=null).sort((a,b)=>a.change-b.change).slice(0,20);
   const assessmentComparison=(Array.isArray(assessmentSummary)?assessmentSummary:[]).map(a=>({...a,average:a.average==null?null:Number(a.average)}));
   const proficiency={EE:Number(distribution.EE||0),ME:Number(distribution.ME||0),AE:Number(distribution.AE||0),BE:Number(distribution.BE||0)};
-  // Class-summary extensions: derived only from the authenticated, school-scoped learner/subject rows.
-  const bySubject=new Map(),byGenderSubject=new Map();
-  for(const r of learnerSubjects){
-    const score=Number(r.average);if(!Number.isFinite(score))continue;
-    const subjectId=String(r.subject_id),genderName=String(r.gender||'Not specified');
-    if(!bySubject.has(subjectId))bySubject.set(subjectId,[]);
-    bySubject.get(subjectId).push({learner_id:r.learner_id,learner_name:r.learner_name,class_name:r.class_name,stream:r.stream,average:Number(score.toFixed(2)),grade:gradeFor(score)?.label||''});
-    const key=subjectId+'|'+genderName;
-    if(!byGenderSubject.has(key))byGenderSubject.set(key,{subject_id:r.subject_id,subject_name:r.subject_name,gender:genderName,sum:0,count:0});
-    const group=byGenderSubject.get(key);group.sum+=score;group.count++;
-  }
-  const subject_top_learners=[...bySubject.entries()].map(([subject_id,rows])=>({subject_id,subject_name:learnerSubjects.find(r=>String(r.subject_id)===subject_id)?.subject_name||'',learners:rows.sort((a,b)=>b.average-a.average||a.learner_name.localeCompare(b.learner_name)).slice(0,10).map((r,i)=>({...r,rank:i+1}))})).sort((a,b)=>a.subject_name.localeCompare(b.subject_name));
-  const gender_by_subject=[...byGenderSubject.values()].map(({sum,count,...r})=>({...r,learners:count,average:Number((sum/count).toFixed(2))})).sort((a,b)=>a.subject_name.localeCompare(b.subject_name)||a.gender.localeCompare(b.gender));
-  const subject_grade_distribution=[...bySubject.entries()].map(([subject_id,rows])=>{const counts={};for(const r of rows){const key=r.grade||'Ungraded';counts[key]=(counts[key]||0)+1;}return {subject_id,subject_name:learnerSubjects.find(r=>String(r.subject_id)===subject_id)?.subject_name||'',total:rows.length,grades:counts};}).sort((a,b)=>a.subject_name.localeCompare(b.subject_name));
   const payload={term,overall,subject_top_learners,gender_by_subject,subject_grade_distribution,teacher_performance:Array.isArray(tp)?tp:[],term_trends:Array.isArray(termTrends)?termTrends:[],subjects:(Array.isArray(subjects)?subjects:[]).map(x=>({...x,grade:gradeFor(x.average)?.label||''})),classes,streams,gender,grade_distribution:distribution,proficiency_distribution:proficiency,grading_bands:grading,target_vs_achievement:(Array.isArray(targetRows)?targetRows:[]).map(x=>({...x,target_mark:Number(x.target_mark),achievement:x.achievement==null?null:Number(x.achievement),variance:x.achievement==null?null:Number(x.achievement)-Number(x.target_mark)})),progress,deviations,best_learners_across_classes:bestAcross,assessment_summary:assessmentSummary,assessment_comparison:assessmentComparison,subject_trends:Array.isArray(subjectTrends)?subjectTrends:[],class_trends:Array.isArray(classTrends)?classTrends:[],learner_trajectories:Array.isArray(learnerTrajectories)?learnerTrajectories:[],top_improvers:topImprovers,top_decliners:topDecliners,learner_averages:learnerAverages.sort((a,b)=>(b.average||-1)-(a.average||-1)).slice(0,20)};
   analyticsResponseCache.set(cacheKey,{expires:Date.now()+10000,payload});
   if(analyticsResponseCache.size>80){const oldest=analyticsResponseCache.keys().next().value;analyticsResponseCache.delete(oldest);}

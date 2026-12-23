@@ -13,6 +13,34 @@ const routeHandler=(routePath,method)=>{
 };
 const response=()=>({statusCode:200,status(code){this.statusCode=code;return this;},json(data){this.data=data;return this;}});
 
+test('paginated learner directory caps page size and applies bounded class/search filters',async()=>{
+ const previous=db.query,calls=[];
+ db.query=async(sql,args=[])=>{
+  calls.push({sql,args});
+  if(/COUNT\(DISTINCT l\.id\)/.test(sql))return {rows:[{total:225}]};
+  return {rows:Array.from({length:201},(_,index)=>({id:`learner-${index}`}))};
+ };
+ try{
+  const res=response();
+  await routeHandler('/:schoolId/learners','get')({
+   params:{schoolId:'school-1'},
+   query:{limit:'5000',offset:'25',class_id:'class-1',status:'ACTIVE',search:'Ada'},
+   user:{role:'ADMIN',user_id:'admin-1'}
+  },res);
+  assert.equal(res.statusCode,200);
+  assert.equal(res.data.rows.length,200);
+  assert.equal(res.data.page_size,200);
+  assert.equal(res.data.offset,25);
+  assert.equal(res.data.has_more,true);
+  assert.equal(res.data.total,225);
+  assert.equal(calls.length,2);
+  assert.match(calls[0].sql,/LIMIT \$5 OFFSET \$6/);
+  assert.match(calls[0].sql,/ILIKE \$4/);
+  assert.deepEqual(calls[0].args.slice(-2),[201,25]);
+  assert.match(calls[1].sql,/COUNT\(DISTINCT l\.id\)/);
+ }finally{db.query=previous;}
+});
+
 test('removing a learner requires a reason and academic year before beginning a transaction',async()=>{
  const previous=db.pool.connect;
  let statements=[];
@@ -130,6 +158,8 @@ test('learner directory renders separate non-nested actions and keeps unassigned
  assert.match(dashboard,/data-action="edit"/);
  assert.match(dashboard,/data-action="remove"/);
  assert.match(dashboard,/addEventListener\('click',event=>\{[\s\S]{0,400}\.learner-action/);
+ assert.match(dashboard,/limit:String\(pageSize\)/);
+ assert.doesNotMatch(dashboard,/Promise\.allSettled\(\[[\s\S]{0,800}\/api\/people\/\$\{sid\}\/learners/);
 });
 
 test('Class Lists add action opens learner enrollment and keeps the selected class',()=>{

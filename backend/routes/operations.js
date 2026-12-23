@@ -274,5 +274,54 @@ router.post('/:schoolId/timetable/publish',schoolBoundary,roles('PLATFORM_OWNER'
 router.post('/:schoolId/timetable',schoolBoundary,roles(...ADMIN),async(req,res)=>{try{const b=req.body||{};if(!b.class_id||!b.subject_id||!b.day_of_week||!b.start_time||!b.end_time)return res.status(400).json({error:'Class, subject, day and time are required'});const sid=req.params.schoolId;await assertBelongs('classes',b.class_id,sid);await assertBelongs('subjects',b.subject_id,sid);if(b.teacher_id)await assertBelongs('teachers',b.teacher_id,sid);if(b.academic_year_id)await assertBelongs('academic_years',b.academic_year_id,sid);if(b.term_id)await assertBelongs('terms',b.term_id,sid);if(Number(b.day_of_week)<1||Number(b.day_of_week)>7||b.start_time>=b.end_time)return res.status(400).json({error:'Invalid timetable day or time interval'});const clash=await db.query(`SELECT id FROM timetable_entries WHERE school_id=$1 AND day_of_week=$2 AND start_time<$4::time AND end_time>$3::time AND academic_year_id IS NOT DISTINCT FROM $5::uuid AND term_id IS NOT DISTINCT FROM $6::uuid AND (class_id=$7 OR ($8::uuid IS NOT NULL AND teacher_id=$8) OR ($9::text<>'' AND room=$9)) LIMIT 1`,[sid,b.day_of_week,b.start_time,b.end_time,b.academic_year_id||null,b.term_id||null,b.class_id,b.teacher_id||null,b.room||'']);if(clash.rows.length)return res.status(409).json({error:'Timetable conflict: class, teacher or room already scheduled in this period'});const q=await db.query(`INSERT INTO timetable_entries(school_id,academic_year_id,term_id,class_id,subject_id,teacher_id,day_of_week,start_time,end_time,room,notes,is_locked) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,[req.params.schoolId,b.academic_year_id||null,b.term_id||null,b.class_id,b.subject_id,b.teacher_id||null,b.day_of_week,b.start_time,b.end_time,b.room||'',b.notes||'',b.is_locked===true]);res.status(201).json(q.rows[0])}catch(e){res.status(400).json({error:e.message})}});
 
 router.get('/:schoolId/audit',schoolBoundary,roles(...ADMIN),async(req,res)=>{try{const q=await db.query(`SELECT a.*,u.email,u.first_name,u.last_name FROM audit_log a LEFT JOIN users u ON u.id=a.user_id WHERE a.school_id=$1 ORDER BY a.created_at DESC LIMIT 500`,[req.params.schoolId]);res.json(q.rows)}catch(e){res.status(400).json({error:e.message})}});
-router.get('/:schoolId/export/summary',schoolBoundary,roles(...ADMIN),async(req,res)=>{try{const sid=req.params.schoolId;const [school,years,classes,subjects,teachers,learners,assignments]=await Promise.all([db.query(`SELECT s.*,si.motto,si.contact_phone,si.contact_email FROM schools s LEFT JOIN school_identity si ON si.school_id=s.id WHERE s.id=$1`,[sid]),db.query(`SELECT * FROM academic_years WHERE school_id=$1 ORDER BY year_label`,[sid]),db.query(`SELECT * FROM classes WHERE school_id=$1 ORDER BY name,stream`,[sid]),db.query(`SELECT * FROM subjects WHERE school_id=$1 ORDER BY name`,[sid]),db.query(`SELECT id,staff_no,first_name,last_name,email,is_active FROM teachers WHERE school_id=$1 ORDER BY last_name,first_name`,[sid]),db.query(`SELECT id,admission_no,assessment_no,first_name,middle_name,last_name,gender,class_id,status,is_active FROM learners WHERE school_id=$1 ORDER BY last_name,first_name`,[sid]),db.query(`SELECT * FROM teacher_subject_assignments WHERE school_id=$1`,[sid])]);res.json({exported_at:new Date().toISOString(),school:school.rows[0],academic_years:years.rows,classes:classes.rows,subjects:subjects.rows,teachers:teachers.rows,learners:learners.rows,assignments:assignments.rows});}catch(e){res.status(400).json({error:e.message})}});
+router.get('/:schoolId/export/summary',schoolBoundary,roles(...ADMIN),async(req,res)=>{
+ try{
+  const sid=req.params.schoolId;
+  const school=(await db.query(`SELECT s.*,si.motto,si.contact_phone,si.contact_email
+    FROM schools s LEFT JOIN school_identity si ON si.school_id=s.id WHERE s.id=$1`,[sid])).rows[0];
+  if(!school)return res.status(404).json({error:'School not found.'});
+  res.status(200);
+  res.setHeader('Content-Type','application/json; charset=utf-8');
+  res.setHeader('Content-Disposition',`attachment; filename="school-${String(sid).replace(/[^a-zA-Z0-9_-]/g,'-')}-export.json"`);
+  const write=async chunk=>{
+   if(res.destroyed)throw new Error('Export client disconnected.');
+   if(!res.write(chunk))await new Promise((resolve,reject)=>{
+    const cleanup=()=>{res.removeListener('drain',onDrain);res.removeListener('close',onClose);};
+    const onDrain=()=>{cleanup();resolve();};
+    const onClose=()=>{cleanup();reject(new Error('Export client disconnected.'));};
+    res.once('drain',onDrain);res.once('close',onClose);
+   });
+  };
+  await write(`{"exported_at":${JSON.stringify(new Date().toISOString())},"school":${JSON.stringify(school)},`);
+  const collections=[
+   ['academic_years',`SELECT * FROM academic_years WHERE school_id=$1 AND ($2::uuid IS NULL OR id>$2) ORDER BY id`],
+   ['classes',`SELECT * FROM classes WHERE school_id=$1 AND ($2::uuid IS NULL OR id>$2) ORDER BY id`],
+   ['subjects',`SELECT * FROM subjects WHERE school_id=$1 AND ($2::uuid IS NULL OR id>$2) ORDER BY id`],
+   ['teachers',`SELECT id,staff_no,first_name,last_name,email,is_active FROM teachers WHERE school_id=$1 AND ($2::uuid IS NULL OR id>$2) ORDER BY id`],
+   ['learners',`SELECT id,admission_no,assessment_no,first_name,middle_name,last_name,gender,class_id,status,is_active FROM learners WHERE school_id=$1 AND ($2::uuid IS NULL OR id>$2) ORDER BY id`],
+   ['assignments',`SELECT * FROM teacher_subject_assignments WHERE school_id=$1 AND ($2::uuid IS NULL OR id>$2) ORDER BY id`]
+  ];
+  for(let collectionIndex=0;collectionIndex<collections.length;collectionIndex++){
+   const [key,sql]=collections[collectionIndex];
+   await write(`${JSON.stringify(key)}:[`);
+   let afterId=null,first=true;
+   while(true){
+    const rows=(await db.query(`${sql} LIMIT 500`,[sid,afterId])).rows;
+    for(const row of rows){
+     await write(`${first?'':','}${JSON.stringify(row)}`);
+     first=false;
+    }
+    if(rows.length<500)break;
+    afterId=rows[rows.length-1].id;
+   }
+   await write(`]${collectionIndex<collections.length-1?',':''}`);
+  }
+  await write('}');
+  res.end();
+ }catch(error){
+  console.error('School summary export failed:',error);
+  if(res.headersSent)res.destroy(error);
+  else res.status(error.status||500).json({error:'Unable to export school summary.'});
+ }
+});
 module.exports=router;

@@ -66,19 +66,26 @@ router.get('/:schoolId/dashboard-overview',schoolBoundary,roles(...FINANCE_READ)
       FROM school_fee_payments p WHERE p.school_id=$1 AND p.status='CONFIRMED'
         AND ($2::uuid IS NULL OR p.academic_year_id=$2) AND ($3::uuid IS NULL OR p.term_id=$3)
         AND NOT EXISTS(SELECT 1 FROM school_fee_payment_reversals r WHERE r.school_id=p.school_id AND r.payment_id=p.id)) received
-    CROSS JOIN (SELECT count(*)::int count
-      FROM school_fee_charges ch
-      LEFT JOIN (
+    CROSS JOIN (
+      WITH due_charges AS (
+        SELECT ch.id,ch.amount
+        FROM school_fee_charges ch
+        WHERE ch.school_id=$1 AND ch.voided_at IS NULL AND ch.due_on<CURRENT_DATE
+          AND ($2::uuid IS NULL OR ch.academic_year_id=$2)
+          AND ($3::uuid IS NULL OR ch.term_id=$3)
+      ), paid AS (
         SELECT a.charge_id,sum(a.amount) allocated
-        FROM school_fee_payment_allocations a
-        JOIN school_fee_payments p ON p.id=a.payment_id AND p.status='CONFIRMED'
+        FROM due_charges ch
+        JOIN school_fee_payment_allocations a ON a.charge_id=ch.id AND a.school_id=$1
+        JOIN school_fee_payments p ON p.id=a.payment_id AND p.school_id=a.school_id AND p.status='CONFIRMED'
           AND NOT EXISTS(SELECT 1 FROM school_fee_payment_reversals r WHERE r.school_id=p.school_id AND r.payment_id=p.id)
-        WHERE a.school_id=$1
         GROUP BY a.charge_id
-      ) paid ON paid.charge_id=ch.id
-      WHERE ch.school_id=$1 AND ch.voided_at IS NULL
-        AND ($2::uuid IS NULL OR ch.academic_year_id=$2) AND ($3::uuid IS NULL OR ch.term_id=$3)
-        AND ch.due_on<CURRENT_DATE AND ch.amount>COALESCE(paid.allocated,0)) overdue`,[sid,y,t]),
+      )
+      SELECT count(*)::int count
+      FROM due_charges ch
+      LEFT JOIN paid ON paid.charge_id=ch.id
+      WHERE ch.amount>COALESCE(paid.allocated,0)
+    ) overdue`,[sid,y,t]),
    db.query(`SELECT amount,payment_date,status FROM school_fee_payments
       WHERE school_id=$1
         AND status='CONFIRMED'

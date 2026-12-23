@@ -644,7 +644,7 @@ function make(){
     const updated=new Intl.DateTimeFormat('en-KE',{hour:'numeric',minute:'2-digit'}).format(new Date());
     const sources=['school overview','attendance','performance analytics','finance','applications','staff leave','','activity','notices'];
     const failedSources=results.flatMap((result,index)=>result.status==='rejected'&&sources[index]?[sources[index]]:[]);
-    live.textContent=`${failedSources.length?`Unavailable: ${failedSources.slice(0,2).join(', ')}${failedSources.length>2?'…':''} · `:''}Updated ${updated} · refreshes every minute`;
+    live.textContent=`${failedSources.length?`Unavailable: ${failedSources.slice(0,2).join(', ')}${failedSources.length>2?'…':''} · `:''}Updated ${updated} · refreshes every 5 minutes`;
    }
    }catch(error){
     console.error('Command Centre refresh failed:',error);
@@ -678,7 +678,8 @@ function make(){
     if($('z7YearSelect')?.value&&$('z7TermSelect')?.value)load();
    }
   },300);
-  setInterval(()=>{if(document.visibilityState==='visible')load();},60000);
+  setInterval(()=>{if(document.visibilityState==='visible')load();},300000);
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')load();});
  }
  installLiveDashboard();
 
