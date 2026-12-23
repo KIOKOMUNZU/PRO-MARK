@@ -33,6 +33,15 @@ function academicYearQuery(yearId){return yearId?`?academic_year_id=${encodeURIC
 async function terms(yearId,el,keepBlank=false,emptyLabel){if(!yearId){if(el)el.innerHTML=`<option value="">${emptyLabel||'Select term…'}</option>`;return [];}const previous=el?.value||'';const raw=await api(`/api/school/${sid}/terms/${yearId}`);const r=Array.isArray(raw)?raw:(Array.isArray(raw?.terms)?raw.terms:[]);state.terms[yearId]=r;if(el){opts(el,r,x=>x?.name||`Term ${x?.term_no||''}`,emptyLabel);if(previous&&r.some(x=>String(x.id)===String(previous)))el.value=previous;else if(r.length&&!keepBlank)el.value=r[0].id;} if(el?.id==='dateTerm')syncCalendarDates(r,el.value); return r;}
 function syncCalendarDates(rows,termId){const t=(rows||[]).find(x=>String(x.id)===String(termId));if(!t)return;if($('openingDate'))$('openingDate').value=t.opening_date||t.start_date||'';if($('closingDate'))$('closingDate').value=t.closing_date||t.end_date||'';if($('reopeningDate'))$('reopeningDate').value=t.reopening_date||'';}
 function storedAcademicPeriod(){try{const period=JSON.parse(localStorage.getItem(`z_period_${sid}`)||'null');return period?.yearId?{yearId:String(period.yearId),termId:String(period.termId||'')}:null;}catch{return null;}}
+function hydrateCachedAcademicYears(){
+ if(state.years.length)return;
+ try{
+  const cached=JSON.parse(localStorage.getItem(`z_period_${sid}`)||'null');
+  if(!Array.isArray(cached?.years)||!cached.years.length)return;
+  state.years=cached.years;
+  if(cached.yearId&&Array.isArray(cached.terms))state.terms[String(cached.yearId)]=cached.terms;
+ }catch{}
+}
 const state={schoolId:sid,years:[],terms:{},levels:[],classes:[],subjects:[],teachers:[],learners:[],assignments:[],classTeacherAssignments:[],resources:[],academicPeriod:storedAcademicPeriod()};let markSaveTimer=null;
 const globalPeriodPairs=[
  ['markYear','markTerm'],['asYear','asTerm'],['resYear','resTerm'],['mcYear','mcTerm'],
@@ -45,16 +54,11 @@ let syncingGlobalPeriod=false;
 let academicPeriodRequest=0;
 let schoolDataReady=false;
 let pendingAcademicPeriod=null;
-async function applyGlobalAcademicPeriod(detail={}){
+let pendingAcademicPeriodTimer=null;
+async function applyGlobalAcademicPeriod(detail={},refreshRoster=true){
  const yearId=String(detail.yearId||'');
  if(!yearId||!state.years.some(year=>String(year.id)===yearId))return;
  const request=++academicPeriodRequest;
- const rows=state.terms[yearId]||await terms(yearId,null);
- if(request!==academicPeriodRequest)return;
- const requestedTerm=String(detail.termId||'');
- const termId=rows.some(term=>String(term.id)===requestedTerm)?requestedTerm:String(rows[0]?.id||'');
- state.academicPeriod={yearId,termId};
- window.zelimuAcademicPeriod={...state.academicPeriod};
  const updateYear=select=>{
   if(!select)return false;
   const emptyLabel=select.options[0]?.value===''?select.options[0].textContent:'Select…';
@@ -62,6 +66,20 @@ async function applyGlobalAcademicPeriod(detail={}){
   select.value=yearId;
   return true;
  };
+ for(const [yearControlId] of globalPeriodPairs){
+  const yearControl=$(yearControlId);
+  if(!yearControl?.closest('.role-hidden'))updateYear(yearControl);
+ }
+ for(const controlId of globalPeriodYearFilters){
+  const control=$(controlId);
+  if(!control?.closest('.role-hidden'))updateYear(control);
+ }
+ const rows=state.terms[yearId]||await terms(yearId,null);
+ if(request!==academicPeriodRequest)return;
+ const requestedTerm=String(detail.termId||'');
+ const termId=rows.some(term=>String(term.id)===requestedTerm)?requestedTerm:String(rows[0]?.id||'');
+ state.academicPeriod={yearId,termId};
+ window.zelimuAcademicPeriod={...state.academicPeriod};
  const pending=[];
  for(const [yearControlId,termControlId] of globalPeriodPairs){
   const yearControl=$(yearControlId),termControl=$(termControlId);
@@ -85,7 +103,7 @@ async function applyGlobalAcademicPeriod(detail={}){
  try{pending.filter(Boolean).forEach(control=>control.dispatchEvent(new Event('change',{bubbles:true})));}
  finally{syncingGlobalPeriod=false;}
  window.dispatchEvent(new CustomEvent('zelimu:academic-period-updated',{detail:{yearId,termId,terms:rows}}));
- await refreshAcademicYearRoster(yearId);
+ if(refreshRoster)await refreshAcademicYearRoster(yearId);
  if(request!==academicPeriodRequest)return;
  renderAssignments();
  renderClassTeachers(state.classTeacherAssignments);
@@ -136,14 +154,33 @@ window.addEventListener('zelimu:academic-period-change',event=>{
  const detail=event.detail||{},headerYear=$('z7YearSelect'),headerTerm=$('z7TermSelect');
  if(headerYear&&[...headerYear.options].some(option=>String(option.value)===String(detail.yearId||''))){headerYear.value=String(detail.yearId);headerYear.dataset.periodTouched='true';}
  if(headerTerm&&detail.termId&&[...headerTerm.options].some(option=>String(option.value)===String(detail.termId))){headerTerm.value=String(detail.termId);headerTerm.dataset.periodTouched='true';}
- if(!schoolDataReady){pendingAcademicPeriod=detail;return;}
+ hydrateCachedAcademicYears();
  if(!state.years.some(year=>String(year.id)===String(detail.yearId||''))){
+  if(!schoolDataReady){
+   pendingAcademicPeriod=detail;
+   if(!pendingAcademicPeriodTimer)pendingAcademicPeriodTimer=setInterval(()=>{
+    const pending=pendingAcademicPeriod;
+    if(!pending){clearInterval(pendingAcademicPeriodTimer);pendingAcademicPeriodTimer=null;return;}
+    if(state.years.some(year=>String(year.id)===String(pending.yearId||''))){
+     pendingAcademicPeriod=null;
+     clearInterval(pendingAcademicPeriodTimer);pendingAcademicPeriodTimer=null;
+     applyGlobalAcademicPeriod(pending,false).catch(error=>recoverAcademicPeriodError(pending.yearId,error));
+    }else if(schoolDataReady){
+     pendingAcademicPeriod=null;
+     clearInterval(pendingAcademicPeriodTimer);pendingAcademicPeriodTimer=null;
+     if(headerTerm){headerTerm.disabled=false;headerTerm.value='';}
+     const status=$('z7PeriodStatus');
+     if(status)status.textContent='The selected academic year is unavailable. Refresh the page and try again.';
+    }
+   },50);
+   return;
+  }
   if(headerTerm){headerTerm.disabled=false;headerTerm.value='';}
   const status=$('z7PeriodStatus');
   if(status)status.textContent='The selected academic year is unavailable. Refresh the page and try again.';
   return;
  }
- applyGlobalAcademicPeriod(event.detail).catch(error=>{
+ applyGlobalAcademicPeriod(event.detail,schoolDataReady).catch(error=>{
   recoverAcademicPeriodError(detail.yearId,error);
  });
 });
@@ -259,16 +296,24 @@ async function setupClassTeacherLearnerForm(){
 }
 async function setupMarkControl(){
   try{
+    const activeYear=String(state.academicPeriod?.yearId||$('mcYear')?.value||state.years[0]?.id||'');
+    const activeTerm=String(state.academicPeriod?.termId||'');
     opts($('mcYear'),state.years,x=>x.year_label);
-    opts($('mcClass'),roleAllowedClasses(state.classes),x=>`${x.name} ${x.stream||''}`.trim(),'Select class…');
     opts($('pubYear'),state.years,x=>x.year_label);
+    opts($('anYear'),state.years,x=>x.year_label);
+    for(const id of ['mcYear','pubYear','anYear'])if($(id)&&activeYear)$(id).value=activeYear;
+    opts($('mcClass'),roleAllowedClasses(state.classes),x=>`${x.name} ${x.stream||''}`.trim(),'Select class…');
     const levels=state.classes.reduce((a,c)=>a.some(x=>x.id===c.school_level_id)?a:a.concat([{id:c.school_level_id,name:c.level_name}]),[]);
     if($('pubLevel'))opts($('pubLevel'),levels,x=>x.name,'Select grade…');
     if($('anLevel'))opts($('anLevel'),levels,x=>x.name,'All grades');
     if($('anClass'))opts($('anClass'),state.classes,x=>`${x.name} ${x.stream||''}`,'All classes');
-    if(state.years[0]){
-      for(const id of ['mcTerm','pubTerm','anTerm'])if($(id))await terms(state.years[0].id,$(id));
-      await loadControlAssessments();
+    if(activeYear){
+      await Promise.all(['mcTerm','pubTerm','anTerm'].map(id=>$(id)?terms(activeYear,$(id)):Promise.resolve([])));
+      for(const id of ['mcTerm','pubTerm','anTerm']){
+        const select=$(id);
+        if(select&&activeTerm&&[...select.options].some(option=>String(option.value)===activeTerm))select.value=activeTerm;
+      }
+      await loadControlAssessments(false);
     }
   }catch(e){console.warn('Mark control centre:',e.message);}
 }
@@ -646,7 +691,11 @@ async function refreshModuleOnOpen(target,force=false){
  if(!target||target==='pm24_workspace')return;
  if(!force&&document.querySelector('[data-zelimu-dirty="true"]')){portalSyncNotice('A form has unsaved changes. Save or discard them before refreshing this section.',true);return;}
  hidePortalSyncNotice();
- if(['people','academic','assign','classLists','teacherMarking'].includes(target)){await load();return;}
+ if(target==='people'){renderLearnerFilters();renderLearners();return;}
+ if(target==='academic'){await loadResources();return;}
+ if(target==='assign'){renderAssignments();renderClassTeachers(state.classTeacherAssignments);return;}
+ if(target==='classLists'){await loadClassLists();return;}
+ if(target==='teacherMarking')return;
  if(target==='parents'){await loadParentControls();return;}
  if(target==='userControl'){await loadUserControl();return;}
  if(target==='leadership'){await loadLeadership();return;}
@@ -1767,10 +1816,13 @@ async function setupTeacher(){
  if($('teacherClassListDetail')){$('teacherClassListDetail').innerHTML='';$('teacherClassListDetail').style.display='none';}
  state.markAssessments=[];
  state.selectedMarkAssessmentKey='';
+ const activeYear=String(state.academicPeriod?.yearId||$('markYear')?.value||state.years[0]?.id||'');
+ const activeTerm=String(state.academicPeriod?.termId||'');
  opts($('markYear'),state.years,x=>x.year_label,'Select year…');
- if(state.years[0]){
-   $('markYear').value=state.years[0].id;
-   await terms($('markYear').value,$('markTerm'));
+ if(activeYear){
+   $('markYear').value=activeYear;
+   const termRows=await terms(activeYear,$('markTerm'));
+   if(activeTerm&&termRows.some(term=>String(term.id)===activeTerm))$('markTerm').value=activeTerm;
    $('markAcademicContext').textContent=`${$('markYear').selectedOptions[0]?.textContent||''} · ${$('markTerm').selectedOptions[0]?.textContent||''}`;
    await loadTeacherAssessmentChoices();
  }else{
@@ -2154,7 +2206,33 @@ $('userControlList')?.addEventListener('click',async e=>{
   }
  }catch(x){alert(x.message);}
 });
-async function setupAnalytics(){try{const year=$('anYear'),previousYear=year?.value;opts(year,state.years,x=>x.year_label);if(year)year.value=state.years.some(x=>String(x.id)===String(previousYear))?previousYear:(state.years[0]?.id||'');if(state.years[0]){await Promise.all(['mcTerm','pubTerm'].map(id=>terms(state.years[0].id,$(id))));await loadControlAssessments();}loadPublishAssessments();loadClassOverview();await loadPublicationHistory();}catch(e){console.error('Mark control centre could not be initialized:',e);const msg=$('publishMsg');if(msg){msg.style.display='block';msg.textContent=`Unable to initialize publishing controls: ${e.message}`;}}}
+async function setupAnalytics(){
+ try{
+  const activeYear=String(state.academicPeriod?.yearId||$('anYear')?.value||state.years[0]?.id||'');
+  const activeTerm=String(state.academicPeriod?.termId||'');
+  for(const id of ['anYear','mcYear','pubYear']){
+   const yearSelect=$(id);
+   if(!yearSelect)continue;
+   opts(yearSelect,state.years,x=>x.year_label);
+   if(activeYear)yearSelect.value=activeYear;
+  }
+  if(activeYear){
+   await Promise.all(['mcTerm','pubTerm'].map(id=>terms(activeYear,$(id))));
+   for(const id of ['mcTerm','pubTerm']){
+    const termSelect=$(id);
+    if(termSelect&&activeTerm&&[...termSelect.options].some(option=>String(option.value)===activeTerm))termSelect.value=activeTerm;
+   }
+   await loadControlAssessments(false);
+  }
+  loadPublishAssessments();
+  loadClassOverview();
+  await loadPublicationHistory();
+ }catch(e){
+  console.error('Mark control centre could not be initialized:',e);
+  const msg=$('publishMsg');
+  if(msg){msg.style.display='block';msg.textContent=`Unable to initialize publishing controls: ${e.message}`;}
+ }
+}
 async function loadControlAssessments(refreshTerm=true){const y=$('mcYear').value;if(!y)return;const previousTerm=$('mcTerm').value;if(refreshTerm)await terms(y,$('mcTerm'));if(previousTerm&&[...$('mcTerm').options].some(o=>o.value===previousTerm))$('mcTerm').value=previousTerm;if(!$('mcTerm').value)return;const classId=String($('mcClass')?.value||'');const qs=classId?`?class_id=${encodeURIComponent(classId)}`:'';const all=await api(`/api/assessments/${sid}/${y}/${$('mcTerm').value}${qs}`);const a=Array.isArray(all)?all:[];const filtered=a.filter(x=>!classId||!x.class_id||String(x.class_id)===classId),groups=new Map();filtered.forEach(x=>{const key=configuredAssessmentIdentity(x);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(x);});const choices=[...groups.values()].map(rows=>rows.find(x=>classId&&String(x.class_id)===classId)||rows[0]);const previousAssessment=$('mcAssessment').value,previous=filtered.find(x=>String(x.id)===String(previousAssessment));opts($('mcAssessment'),choices,x=>`${configuredAssessmentLabel(x)} · ${x.assessment_type}`,'Select assessment…');const chosen=previous?choices.find(x=>configuredAssessmentIdentity(x)===configuredAssessmentIdentity(previous)):null;if(chosen)$('mcAssessment').value=chosen.id;else if(choices[0])$('mcAssessment').value=choices[0].id;const selected=choices.find(x=>String(x.id)===$('mcAssessment').value);if(selected)$('mcDeadline').value=selected.deadline_at?new Date(selected.deadline_at).toISOString().slice(0,16):'';else $('mcDeadline').value='';}
 let classOverviewSelection=new Set();
 let publicationClasses=[];

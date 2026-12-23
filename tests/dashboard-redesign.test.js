@@ -165,12 +165,25 @@ test('year changes refresh promptly and ignore stale term requests',()=>{
   assert.match(approvedDashboard,/year!==String\(\$\('z7YearSelect'\)\?\.value\|\|''\)\|\|term!==String\(\$\('z7TermSelect'\)\?\.value\|\|''\)/);
 });
 
-test('year changes during startup are queued until dashboard year data is ready',()=>{
+test('year changes during startup apply as soon as the school year list is available',()=>{
   assert.match(dashboardLogic,/let schoolDataReady=false/);
-  assert.match(dashboardLogic,/if\(!schoolDataReady\)\{pendingAcademicPeriod=detail;return;\}/);
+  assert.match(dashboardLogic,/function hydrateCachedAcademicYears\(\)[\s\S]*cached\.years/);
+  assert.match(dashboardLogic,/hydrateCachedAcademicYears\(\);\s*if\(!state\.years\.some/);
+  assert.match(dashboardLogic,/if\(!schoolDataReady\)\{\s*pendingAcademicPeriod=detail;\s*if\(!pendingAcademicPeriodTimer\)pendingAcademicPeriodTimer=setInterval/);
+  assert.match(dashboardLogic,/if\(state\.years\.some\(year=>String\(year\.id\)===String\(pending\.yearId\|\|''\)\)\)/);
+  assert.match(dashboardLogic,/applyGlobalAcademicPeriod\(pending,false\)/);
+  assert.match(dashboardLogic,/applyGlobalAcademicPeriod\(event\.detail,schoolDataReady\)/);
   assert.match(dashboardLogic,/const period=pendingAcademicPeriod\|\|state\.academicPeriod/);
   assert.match(dashboardLogic,/await applyGlobalAcademicPeriod\(period\)/);
   assert.match(dashboardLogic,/if\(headerTerm\)\{headerTerm\.disabled=false;headerTerm\.value='';\}/);
+});
+
+test('opening core modules does not rerun the full dashboard bootstrap and year-based controls keep the active period',()=>{
+  const moduleRefresh=dashboardLogic.slice(dashboardLogic.indexOf('async function refreshModuleOnOpen('),dashboardLogic.indexOf('async function refreshVisibleModule('));
+  assert.doesNotMatch(moduleRefresh,/await load\(\)/);
+  assert.match(moduleRefresh,/if\(target==='people'\)\{renderLearnerFilters\(\);renderLearners\(\);return;\}/);
+  assert.match(dashboardLogic,/const activeYear=String\(state\.academicPeriod\?\.yearId/);
+  assert.match(dashboardLogic,/await loadControlAssessments\(false\)/);
 });
 
 test('global academic-period changes synchronize Report Cards without re-emitting internal changes',()=>{
