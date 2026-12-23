@@ -166,9 +166,11 @@ test('class-list Edit opens the learner edit modal immediately instead of prompt
  const dashboard=fs.readFileSync(path.join(__dirname,'..','public','js','dashboard','02-dashboard.js'),'utf8');
  assert.match(dashboard,/class-list-edit-learner[\s\S]{0,260}openLearner\(edit\.dataset\.learnerId,true\)/);
  assert.doesNotMatch(dashboard,/class-list-edit-learner[\s\S]{0,700}const v=\(label,current=''\)=>prompt/);
+ assert.match(dashboard,/if\(modal\.parentElement!==document\.body\)document\.body\.append\(modal\)/);
  const css=fs.readFileSync(path.join(__dirname,'..','public','css','app.css'),'utf8');
  assert.match(css,/\.modal\{[^}]*z-index:500/);
  const mobileCss=fs.readFileSync(path.join(__dirname,'..','public','css','zelimu-dashboard-modern.css'),'utf8');
+ assert.match(mobileCss,/body #profileModal\{\s*z-index:6200!important/);
  assert.match(mobileCss,/@media\(max-width:700px\)\{[\s\S]{0,500}body \.modal \.modal-card/);
  assert.match(mobileCss,/-webkit-overflow-scrolling:touch/);
  assert.match(mobileCss,/classListLearners \.class-register-table td:nth-child\(8\)::before\{content:"CBC Pathway"\}/);

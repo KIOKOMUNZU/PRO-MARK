@@ -539,7 +539,9 @@ safeOn('classTeachers','click',async event=>{
 async function openLearner(id,editMode=false){
  const cached=findLearnerById(id);if(!cached)return;
  const yearId=$('learnerFilterYear')?.value||state.years?.[0]?.id||'';
- const modal=$('profileModal');modal.classList.add('open');modal.setAttribute('aria-hidden','false');
+ const modal=$('profileModal');
+ if(modal.parentElement!==document.body)document.body.append(modal);
+ modal.classList.add('open');modal.setAttribute('aria-hidden','false');
  $('profileContent').innerHTML='<div class="notice">Loading learner profile…</div>';
  let details;
  try{

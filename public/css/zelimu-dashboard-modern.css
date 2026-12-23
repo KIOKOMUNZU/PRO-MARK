@@ -277,6 +277,9 @@ body .assessment-merit-settings .merit-assessment-contribution{
   font-size:12px;
   font-weight:700;
 }
+body #profileModal{
+  z-index:6200!important;
+}
 @media(max-width:700px){
   body .modal{
     z-index:5200;
