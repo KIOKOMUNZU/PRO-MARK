@@ -131,14 +131,16 @@ function make(){
  // INSTANT CACHE HYDRATION: Show last verified counts immediately
  try {
    const sid = user.school_id || new URLSearchParams(location.search).get('school_id') || 'default';
-   const periodKey=[$('z7YearSelect')?.value||'',$('z7TermSelect')?.value||''].join(':');
-   const cached = JSON.parse(localStorage.getItem('z7_cache_' + sid + '_' + periodKey) || '{}');
-   if (cached.learners && $('z7Learners')) $('z7Learners').textContent = cached.learners;
-   if (cached.staff && $('z7Staff')) $('z7Staff').textContent = cached.staff;
-   if (cached.assessments && $('z7Assessments')) $('z7Assessments').textContent = cached.assessments;
-   if (cached.attendance && $('z7Attendance')) $('z7Attendance').textContent = cached.attendance;
-   if (cached.fees && $('z7Fees')) $('z7Fees').textContent = cached.fees;
-   if (cached.tasks && $('z7Tasks')) $('z7Tasks').textContent = cached.tasks;
+   const yearId=$('z7YearSelect')?.value||'',termId=$('z7TermSelect')?.value||'';
+   if(yearId&&termId){
+    const cached=JSON.parse(localStorage.getItem('z7_cache_'+sid+'_'+[yearId,termId].join(':'))||'{}');
+    if(cached.learners&&$('z7Learners'))$('z7Learners').textContent=cached.learners;
+    if(cached.staff&&$('z7Staff'))$('z7Staff').textContent=cached.staff;
+    if(cached.assessments&&$('z7Assessments'))$('z7Assessments').textContent=cached.assessments;
+    if(cached.attendance&&$('z7Attendance'))$('z7Attendance').textContent=cached.attendance;
+    if(cached.fees&&$('z7Fees'))$('z7Fees').textContent=cached.fees;
+    if(cached.tasks&&$('z7Tasks'))$('z7Tasks').textContent=cached.tasks;
+   }
  } catch(e) {}
  function sync(){
   const s=user.school_name||getSchool();if($('z7School'))$('z7School').textContent=s;
@@ -470,8 +472,11 @@ function make(){
    for(const row of rows.filter(item=>String(item.attendance_date).slice(0,10)===latest)){
     const name=`${row.class_name||'Class'}${row.stream?' · '+row.stream:''}`;
     if(!byClass.has(name))byClass.set(name,{total:0,present:0});
-    const item=byClass.get(name);item.total++;
-    if(['PRESENT','LATE'].includes(String(row.status||'').toUpperCase()))item.present++;
+    const item=byClass.get(name);
+    item.total+=row.total_count==null?1:number(row.total_count);
+    item.present+=row.present_count==null
+     ?Number(['PRESENT','LATE'].includes(String(row.status||'').toUpperCase()))
+     :number(row.present_count);
    }
    const chartRows=[...byClass].map(([label,data])=>({label,value:data.total?data.present*100/data.total:0})).sort((a,b)=>a.label.localeCompare(b.label));
    renderBars('z7AttendanceChart',`Attendance rate by class on ${latest}`,chartRows,value=>`${value.toFixed(1)}%`);
@@ -507,7 +512,7 @@ function make(){
     const bars=rows.map((row,index)=>{const h=plotH*row.value/100,x=left+slot*index+slot*.2,y=top+plotH-h;return `<rect class="z7-bar" x="${x}" y="${y}" width="${slot*.6}" height="${h}" rx="5"><title>${esc(row.label)}: ${esc(money(row.amount))}</title></rect><text class="z7-axislabel" x="${x+slot*.3}" y="${height-13}" text-anchor="middle">${esc(row.label)}</text>`}).join('');
     node.innerHTML=`<svg class="z7-plot z7-live-plot" viewBox="0 0 ${width} ${height}" role="img" aria-label="Recent monthly confirmed fee collections">${grid}${bars}</svg><p class="z7-chart-note">Monthly amounts are based on the latest 100 payment records.</p>`;
    }
-   return {overdue:overdue.length,outstanding:number(summary.outstanding)};
+   return {overdue,outstanding:number(summary.outstanding)};
   };
   const renderActivity=(audit,attendance)=>{
    const node=$('z7Activity');if(!node)return;
@@ -550,13 +555,16 @@ function make(){
    }
    const filters=query({academic_year_id:year,term_id:term,class_id:classId});
    const periodQuery=filters?`?${filters}`:'';
+   const attendanceFilters=query({academic_year_id:year,term_id:term,class_id:classId,summary:'latest'});
+   const attendanceQuery=attendanceFilters?`?${attendanceFilters}`:'';
+   const analyticsFilters=query({academic_year_id:year,class_id:classId});
    const sid=encodeURIComponent(schoolId);
    const loadOptional=(allowed,path)=>allowed?request(path):Promise.resolve(null);
-   const attendanceRequest=roles==='CLASS_TEACHER'&&!classId?Promise.reject(new Error('No assigned class is available for attendance.')):request(`/api/operations/${sid}/attendance${periodQuery}`);
+   const attendanceRequest=roles==='CLASS_TEACHER'&&!classId?Promise.reject(new Error('No assigned class is available for attendance.')):request(`/api/operations/${sid}/attendance${attendanceQuery}`);
    const requests=[
     request(`/api/operations/${sid}/overview${periodQuery}`),
     attendanceRequest,
-    loadOptional(leadership&&roles!=='PLATFORM_OWNER'&&year&&term,`/api/communications/${sid}/analytics${periodQuery}`),
+    loadOptional(leadership&&roles!=='PLATFORM_OWNER'&&year,`/api/communications/${sid}/analytics/dashboard?${analyticsFilters}`),
     loadOptional(canFinance,`/api/finance/${sid}/dashboard-overview${periodQuery}`),
     loadOptional(admin,`/api/people/${sid}/admission-applications${periodQuery}`),
     loadOptional(leadership&&roles!=='PLATFORM_OWNER',`/api/extended/${sid}/hr_leave`),
@@ -601,7 +609,7 @@ function make(){
    const attendanceNote=$('z7Attendance')?.parentElement?.querySelector('.z7-kpi-note');
    if(attendanceNote)attendanceNote.textContent=daily?`${daily.present} present / late of ${daily.total} · ${dateLabel(daily.date)}`:'Daily attendance unavailable';
    if(analytics)renderPerformance(analytics.class_trends||[],$('z7YearSelect')?.selectedOptions?.[0]?.textContent, $('z7TermSelect')?.selectedOptions?.[0]?.textContent);
-   else showEmpty('z7PerformanceChart',!year||!term?'Select an academic year and term to view assessment trends.':!leadership||roles==='PLATFORM_OWNER'?'Assessment trends are not available to this account role.':`Assessment analytics could not be loaded: ${errorAt(2)?.message||'request failed'}`,Boolean(year&&term&&leadership&&roles!=='PLATFORM_OWNER'));
+   else showEmpty('z7PerformanceChart',!year?'Select an academic year to view assessment trends.':!leadership||roles==='PLATFORM_OWNER'?'Assessment trends are not available to this account role.':`Assessment analytics could not be loaded: ${errorAt(2)?.message||'request failed'}`,Boolean(year&&leadership&&roles!=='PLATFORM_OWNER'));
    const financeResult=renderFinance(finance,errorAt(3)?.message);
    $('z7Fees').textContent=finance?.summary?money(finance.summary.collected):'—';
    const pendingAdmissions=Array.isArray(admissions)?admissions.filter(row=>['PENDING_REVIEW','PENDING'].includes(String(row.status||'').toUpperCase())).length:null;
@@ -609,7 +617,7 @@ function make(){
    const pendingTransport=null;
    const openAssessments=number(overview?.assessments?.open);
    const openDiscipline=number(overview?.discipline?.open);
-   const pendingFees=financeResult?Number(financeResult.outstanding>0):null;
+   const pendingFees=financeResult?financeResult.overdue:null;
    const tasks=[pendingAdmissions,pendingFees,pendingLeave,openAssessments,pendingTransport,openDiscipline].filter(Number.isFinite).reduce((sum,value)=>sum+value,0);
    $('z7Tasks').textContent=tasks.toLocaleString('en-KE');
    try {

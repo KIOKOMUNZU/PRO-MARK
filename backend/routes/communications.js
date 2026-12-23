@@ -2,6 +2,7 @@ const express=require('express'),db=require('../db');
 const ExcelJS=require('exceljs');
 const {buildTermReport}=require('../services/report-engine');
 const {authenticate,roles,schoolBoundary}=require('../middleware/auth');
+const {assertBelongs}=require('../services/tenant');
 const router=express.Router();
 const analyticsResponseCache=new Map();
 router.use(authenticate);
@@ -1911,6 +1912,46 @@ router.get('/:schoolId/analytics/subjects',schoolBoundary,roles('SCHOOL_ADMIN','
   const result=analyzeSubjectPerformance({classes,roster,assignments,marks,configs,trends,assessmentId:assessmentId||null});
   res.json({...result,enrollment_fallback_count:roster.filter(row=>row.roster_source==='MARKS_FALLBACK').length,context:{academic_year_id:y,term_id:t,level_id:level||null,class_id:cls||null,teacher_id:teacherId||null,assessment_id:assessmentId||null}});
  }catch(e){console.error(`Unable to load subject analytics during ${stage}:`,e);res.status(e.status||500).json({error:`Subject analytics failed during ${stage}: ${e.message||'Unable to load results'}`});}
+});
+
+// Small, year-scoped trend payload for the Command Centre. Keep dashboard
+// refreshes on aggregate rows instead of loading the full analytics workspace.
+router.get('/:schoolId/analytics/dashboard',schoolBoundary,roles('SCHOOL_ADMIN','ADMIN','HEADTEACHER','DEPUTY_HEADTEACHER','SENIOR_TEACHER','CLASS_TEACHER'),async(req,res)=>{
+ try{
+  const sid=req.params.schoolId,yearId=String(req.query.academic_year_id||'');
+  let classId=String(req.query.class_id||'');
+  if(!yearId)return res.status(400).json({error:'Academic year is required'});
+  await assertBelongs('academic_years',yearId,sid);
+  if(req.user.role==='CLASS_TEACHER'){
+   const assigned=(await db.query(`SELECT cta.class_id FROM class_teacher_assignments cta
+    JOIN teachers th ON th.id=cta.teacher_id AND th.school_id=cta.school_id
+    WHERE cta.school_id=$1 AND th.user_id=$2 AND cta.academic_year_id=$3
+      AND ($4::uuid IS NULL OR cta.class_id=$4) AND COALESCE(th.is_active,true)=true
+    ORDER BY cta.created_at DESC LIMIT 1`,[sid,req.user.user_id,yearId,classId||null])).rows[0];
+   if(!assigned)return res.status(403).json({error:'No assigned class is available for this academic year.'});
+   classId=assigned.class_id;
+  }else if(classId){
+   await assertBelongs('classes',classId,sid);
+  }
+  const params=[sid,yearId];
+  let classFilter='';
+  if(classId){params.push(classId);classFilter=` AND m.class_id=$${params.length}`;}
+  const classTrends=(await db.query(`SELECT tm.term_no,tm.name term_name,c.id class_id,c.name class_name,c.stream,
+      ROUND(AVG((m.mark/NULLIF(a.max_mark,0))*100.0),2) average,
+      COUNT(DISTINCT m.learner_id)::int learners
+    FROM marks m
+    JOIN terms tm ON tm.id=m.term_id AND tm.school_id=m.school_id AND tm.academic_year_id=m.academic_year_id
+    JOIN assessments a ON a.id=m.assessment_id AND a.school_id=m.school_id
+      AND a.academic_year_id=m.academic_year_id AND a.term_id=m.term_id
+    JOIN classes c ON c.id=m.class_id AND c.school_id=m.school_id
+    WHERE m.school_id=$1 AND m.academic_year_id=$2 AND m.mark IS NOT NULL${classFilter}
+    GROUP BY tm.term_no,tm.name,c.id,c.name,c.stream
+    ORDER BY c.name,c.stream,tm.term_no`,params)).rows;
+  res.json({academic_year_id:yearId,class_trends:classTrends});
+ }catch(e){
+  console.error('Unable to load Command Centre academic trends:',e);
+  res.status(e.status||500).json({error:e.status?e.message:'Unable to load Command Centre academic trends.'});
+ }
 });
 
 // Deep academic analytics for the selected grade/class context.

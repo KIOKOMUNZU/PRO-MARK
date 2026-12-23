@@ -98,7 +98,42 @@ router.get('/:schoolId/mark-progress',schoolBoundary,roles(...ADMIN,'HEADTEACHER
   }catch(e){res.status(e.status||400).json({error:e.message});}
 });
 
-router.get('/:schoolId/attendance',schoolBoundary,roles(...ADMIN,'CLASS_TEACHER','TEACHER'),async(req,res)=>{try{const {date,academic_year_id:y,term_id:t,class_id:c}=req.query;let classId=c||null;if(req.user.role==='CLASS_TEACHER'){if(!classId)return res.status(400).json({error:'Select your assigned class.'});const ok=(await db.query(`SELECT 1 FROM class_teacher_assignments a JOIN teachers t ON t.id=a.teacher_id WHERE a.school_id=$1 AND a.class_id=$2 AND a.academic_year_id=$3 AND t.user_id=$4 LIMIT 1`,[req.params.schoolId,classId,y,req.user.user_id])).rows[0];if(!ok)return res.status(403).json({error:'You can only view attendance for your assigned class.'});}const q=await db.query(`SELECT ar.*,l.admission_no,l.first_name,l.middle_name,l.last_name,c.name class_name,c.stream FROM attendance_records ar JOIN learners l ON l.id=ar.learner_id JOIN classes c ON c.id=ar.class_id WHERE ar.school_id=$1 AND ($2::date IS NULL OR ar.attendance_date=$2) AND ($3::uuid IS NULL OR ar.academic_year_id=$3) AND ($4::uuid IS NULL OR ar.term_id=$4) AND ($5::uuid IS NULL OR ar.class_id=$5) ORDER BY c.name,l.last_name,l.first_name`,[req.params.schoolId,date||null,y||null,t||null,classId]);res.json(q.rows);}catch(e){res.status(400).json({error:e.message})}});
+router.get('/:schoolId/attendance',schoolBoundary,roles(...ADMIN,'CLASS_TEACHER','TEACHER'),async(req,res)=>{
+ try{
+  const {date,academic_year_id:y,term_id:t,class_id:c,summary}=req.query;
+  const sid=req.params.schoolId;
+  let classId=c||null;
+  if(req.user.role==='CLASS_TEACHER'){
+   if(!classId)return res.status(400).json({error:'Select your assigned class.'});
+   const ok=(await db.query(`SELECT 1 FROM class_teacher_assignments a JOIN teachers t ON t.id=a.teacher_id WHERE a.school_id=$1 AND a.class_id=$2 AND a.academic_year_id=$3 AND t.user_id=$4 LIMIT 1`,[sid,classId,y,req.user.user_id])).rows[0];
+   if(!ok)return res.status(403).json({error:'You can only view attendance for your assigned class.'});
+  }
+  if(summary==='latest'){
+   const params=[sid],filters=['ar.school_id=$1'];
+   if(y){filters.push(`ar.academic_year_id=$${params.length+1}`);params.push(y);}
+   if(t){filters.push(`ar.term_id=$${params.length+1}`);params.push(t);}
+   if(classId){filters.push(`ar.class_id=$${params.length+1}`);params.push(classId);}
+   const periodFilter=filters.join(' AND ');
+   const rows=await db.query(`WITH latest AS (
+      SELECT ar.attendance_date FROM attendance_records ar
+      WHERE ${periodFilter}
+      ORDER BY ar.attendance_date DESC LIMIT 1
+    )
+    SELECT ar.attendance_date,ar.class_id,c.name class_name,c.stream,
+      count(*)::int total_count,
+      count(*) FILTER(WHERE ar.status IN ('PRESENT','LATE'))::int present_count
+    FROM latest
+    JOIN attendance_records ar ON ar.attendance_date=latest.attendance_date
+    JOIN classes c ON c.id=ar.class_id AND c.school_id=ar.school_id
+    WHERE ${periodFilter}
+    GROUP BY ar.attendance_date,ar.class_id,c.name,c.stream
+    ORDER BY c.name,c.stream`,params);
+   return res.json(rows.rows);
+  }
+  const q=await db.query(`SELECT ar.*,l.admission_no,l.first_name,l.middle_name,l.last_name,c.name class_name,c.stream FROM attendance_records ar JOIN learners l ON l.id=ar.learner_id JOIN classes c ON c.id=ar.class_id WHERE ar.school_id=$1 AND ($2::date IS NULL OR ar.attendance_date=$2) AND ($3::uuid IS NULL OR ar.academic_year_id=$3) AND ($4::uuid IS NULL OR ar.term_id=$4) AND ($5::uuid IS NULL OR ar.class_id=$5) ORDER BY c.name,l.last_name,l.first_name`,[sid,date||null,y||null,t||null,classId]);
+  res.json(q.rows);
+ }catch(e){res.status(e.status||400).json({error:e.message});}
+});
 router.post('/:schoolId/attendance/bulk',schoolBoundary,roles(...ADMIN,'CLASS_TEACHER','TEACHER'),async(req,res)=>{const b=req.body||{},sid=req.params.schoolId;try{if(!b.attendance_date||!b.class_id||!b.academic_year_id||!Array.isArray(b.rows))throw Error('Date, class, academic year and attendance rows are required');await assertBelongs('classes',b.class_id,sid);await assertBelongs('academic_years',b.academic_year_id,sid);if(b.term_id)await assertBelongs('terms',b.term_id,sid);if(!/^\d{4}-\d{2}-\d{2}$/.test(b.attendance_date))return res.status(400).json({error:'Attendance date must be YYYY-MM-DD'});if(!b.rows.length)return res.status(400).json({error:'At least one learner is required'});if(b.rows.length>1000)return res.status(400).json({error:'Attendance batch exceeds 1000 learners'});const ids=b.rows.map(r=>r.learner_id);if(ids.some(id=>!id)||new Set(ids).size!==ids.length)return res.status(400).json({error:'Missing or duplicate learner in attendance batch'});if(b.rows.some(r=>!['PRESENT','ABSENT','LATE','EXCUSED'].includes(String(r.status||'PRESENT').toUpperCase())))return res.status(400).json({error:'Invalid attendance status'});const roster=await db.query(`SELECT DISTINCT learner_id FROM learner_enrollments WHERE school_id=$1 AND class_id=$2 AND academic_year_id=$3 AND COALESCE(status,'ACTIVE')='ACTIVE' AND learner_id=ANY($4::uuid[])`,[sid,b.class_id,b.academic_year_id,ids]);if(roster.rows.length!==ids.length)return res.status(403).json({error:'Some learners are not enrolled in this school, class and academic year'});if(req.user.role==='CLASS_TEACHER'){const ok=(await db.query(`SELECT 1 FROM class_teacher_assignments a JOIN teachers t ON t.id=a.teacher_id WHERE a.school_id=$1 AND a.class_id=$2 AND a.academic_year_id=$3 AND t.user_id=$4 LIMIT 1`,[sid,b.class_id,b.academic_year_id,req.user.user_id])).rows[0];if(!ok)throw Object.assign(new Error('You can only record attendance for your assigned class.'),{status:403});}const c=await db.pool.connect();try{await c.query('BEGIN');for(const r of b.rows){if(!r.learner_id)continue;await c.query(`INSERT INTO attendance_records(school_id,learner_id,class_id,academic_year_id,term_id,attendance_date,status,reason,recorded_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(school_id,learner_id,attendance_date) DO UPDATE SET class_id=EXCLUDED.class_id,academic_year_id=EXCLUDED.academic_year_id,term_id=EXCLUDED.term_id,status=EXCLUDED.status,reason=EXCLUDED.reason,recorded_by=EXCLUDED.recorded_by,updated_at=now()`,[sid,r.learner_id,b.class_id,b.academic_year_id,b.term_id||null,b.attendance_date,String(r.status||'PRESENT').toUpperCase(),r.reason||null,req.user.user_id]);}await c.query('COMMIT')}catch(e){await c.query('ROLLBACK');throw e}finally{c.release()}res.status(201).json({saved:b.rows.length});}catch(e){res.status(e.status||400).json({error:e.message})}});
 
 router.get('/:schoolId/discipline',schoolBoundary,roles(...ADMIN,'CLASS_TEACHER','TEACHER'),async(req,res)=>{try{const q=await db.query(`SELECT d.*,l.admission_no,l.first_name,l.last_name,c.name class_name,c.stream FROM discipline_cases d JOIN learners l ON l.id=d.learner_id LEFT JOIN classes c ON c.id=d.class_id WHERE d.school_id=$1 ORDER BY d.case_date DESC,d.created_at DESC`,[req.params.schoolId]);res.json(q.rows)}catch(e){res.status(400).json({error:e.message})}});

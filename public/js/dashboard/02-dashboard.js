@@ -43,6 +43,8 @@ const globalPeriodPairs=[
 const globalPeriodYearFilters=['learnerFilterYear','resourceFilterYear','attYear'];
 let syncingGlobalPeriod=false;
 let academicPeriodRequest=0;
+let schoolDataReady=false;
+let pendingAcademicPeriod=null;
 async function applyGlobalAcademicPeriod(detail={}){
  const yearId=String(detail.yearId||'');
  if(!yearId||!state.years.some(year=>String(year.id)===yearId))return;
@@ -123,14 +125,27 @@ async function refreshAcademicYearRoster(yearId){
  await loadClassLists();
  if(openClass&&$('classListDetail')?.style.display!=='none')await openClassList(openClass);
 }
+function recoverAcademicPeriodError(yearId,error){
+ console.error('Unable to update the portal academic period:',error);
+ const headerTerm=$('z7TermSelect');
+ if(headerTerm){headerTerm.disabled=false;headerTerm.value='';}
+ window.dispatchEvent(new CustomEvent('zelimu:academic-period-updated',{detail:{yearId:String(yearId||''),termId:''}}));
+ const status=$('z7PeriodStatus');
+ if(status)status.textContent=`Could not update portal period: ${error.message||String(error)}`;
+}
 window.addEventListener('zelimu:academic-period-change',event=>{
  const detail=event.detail||{},headerYear=$('z7YearSelect'),headerTerm=$('z7TermSelect');
  if(headerYear&&[...headerYear.options].some(option=>String(option.value)===String(detail.yearId||''))){headerYear.value=String(detail.yearId);headerYear.dataset.periodTouched='true';}
  if(headerTerm&&detail.termId&&[...headerTerm.options].some(option=>String(option.value)===String(detail.termId))){headerTerm.value=String(detail.termId);headerTerm.dataset.periodTouched='true';}
- applyGlobalAcademicPeriod(event.detail).catch(error=>{
-  console.error('Unable to update the portal academic period:',error);
+ if(!schoolDataReady){pendingAcademicPeriod=detail;return;}
+ if(!state.years.some(year=>String(year.id)===String(detail.yearId||''))){
+  if(headerTerm){headerTerm.disabled=false;headerTerm.value='';}
   const status=$('z7PeriodStatus');
-  if(status)status.textContent=`Could not update portal period: ${error.message}`;
+  if(status)status.textContent='The selected academic year is unavailable. Refresh the page and try again.';
+  return;
+ }
+ applyGlobalAcademicPeriod(event.detail).catch(error=>{
+  recoverAcademicPeriodError(detail.yearId,error);
  });
 });
 document.addEventListener('change',event=>{
@@ -262,7 +277,23 @@ async function load(){applyRoleView();if(isPlatformOwner){try{const ss=await api
 const loadAllSchoolData=load;
 load=async function(){
  await loadAllSchoolData();
- if(state.academicPeriod?.yearId&&state.years.some(year=>String(year.id)===state.academicPeriod.yearId))await refreshAcademicYearRoster(state.academicPeriod.yearId);
+ if(!schoolDataReady){
+  schoolDataReady=true;
+  const period=pendingAcademicPeriod||state.academicPeriod;
+  pendingAcademicPeriod=null;
+  if(period?.yearId&&state.years.some(year=>String(year.id)===String(period.yearId))){
+   try{await applyGlobalAcademicPeriod(period);}
+   catch(error){recoverAcademicPeriodError(period.yearId,error);}
+  }
+  else if(period?.yearId){
+   const headerTerm=$('z7TermSelect');
+   if(headerTerm){headerTerm.disabled=false;headerTerm.value='';}
+   const status=$('z7PeriodStatus');
+   if(status)status.textContent='The saved academic year is unavailable. Select a current year to continue.';
+   delete state.academicPeriod;
+   renderAssignments();
+  }
+ }else if(state.academicPeriod?.yearId&&state.years.some(year=>String(year.id)===state.academicPeriod.yearId))await refreshAcademicYearRoster(state.academicPeriod.yearId);
  else if(state.academicPeriod?.yearId){delete state.academicPeriod;renderAssignments();}
 };
 function renderTeachers(list){const q=($('teacherSearch').value||'').toLowerCase();const rows=list.filter(x=>`${x.staff_no} ${x.first_name} ${x.last_name} ${x.email||''} ${x.account_roles||''}`.toLowerCase().includes(q));$('teachers').innerHTML=rows.map(x=>`<button type="button" class="item person-card" data-teacher-id="${x.id}"><span class="avatar">${(x.first_name||'?')[0]}${(x.last_name||'')[0]}</span><span style="flex:1"><b>${esc(x.first_name||'')} ${esc(x.last_name||'')}</b><br><span class="muted small">${esc(x.staff_no||'')} · ${esc(x.email||'No email')}</span><br><span class="pill">${esc(x.account_roles||'NO LOGIN ROLE')} · Mark Entry: ${x.mark_entry_enabled?'ON':'OFF'}</span></span></button>`).join('')||'<div class="notice">No teachers match the search.</div>'}

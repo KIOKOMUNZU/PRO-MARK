@@ -149,8 +149,8 @@ test('dashboard API requests time out instead of holding startup indefinitely',(
   assert.match(dashboardLogic,/Request timed out after 20 seconds:/);
   assert.match(approvedDashboard,/signal:AbortSignal\.timeout\(20000\)/);
   assert.match(approvedDashboard,/finally\{[\s\S]*setDashboardBusy\(false\)[\s\S]*loading=false/);
-  assert.match(dashboard,/zelimu-approved-dashboard\.js\?v=20261222-stable-period1/);
-  assert.match(dashboard,/02-dashboard\.js\?v=20261222-stable-period1/);
+  assert.match(dashboard,/zelimu-approved-dashboard\.js\?v=20261223-period-stats1/);
+  assert.match(dashboard,/02-dashboard\.js\?v=20261223-period-startup-queue2/);
 });
 
 test('year changes refresh promptly and ignore stale term requests',()=>{
@@ -163,6 +163,14 @@ test('year changes refresh promptly and ignore stale term requests',()=>{
   assert.match(dashboardLogic,/localStorage\.getItem\(`z_period_\$\{sid\}`\)/);
   assert.match(approvedDashboard,/if\(\$\('z7TermSelect'\)\?\.disabled\)\{queued=true;return;\}/);
   assert.match(approvedDashboard,/year!==String\(\$\('z7YearSelect'\)\?\.value\|\|''\)\|\|term!==String\(\$\('z7TermSelect'\)\?\.value\|\|''\)/);
+});
+
+test('year changes during startup are queued until dashboard year data is ready',()=>{
+  assert.match(dashboardLogic,/let schoolDataReady=false/);
+  assert.match(dashboardLogic,/if\(!schoolDataReady\)\{pendingAcademicPeriod=detail;return;\}/);
+  assert.match(dashboardLogic,/const period=pendingAcademicPeriod\|\|state\.academicPeriod/);
+  assert.match(dashboardLogic,/await applyGlobalAcademicPeriod\(period\)/);
+  assert.match(dashboardLogic,/if\(headerTerm\)\{headerTerm\.disabled=false;headerTerm\.value='';\}/);
 });
 
 test('global academic-period changes synchronize Report Cards without re-emitting internal changes',()=>{

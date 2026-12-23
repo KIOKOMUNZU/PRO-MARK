@@ -8,6 +8,7 @@ const schoolRouter=require('../backend/routes/school');
 const peopleRouter=require('../backend/routes/people');
 const operationsRouter=require('../backend/routes/operations');
 const financeRouter=require('../backend/routes/finance');
+const communicationsRouter=require('../backend/routes/communications');
 
 const routeHandler=(router,routePath,method)=>{
  const route=router.stack.find(layer=>layer.route?.path===routePath&&layer.route.methods[method]);
@@ -132,6 +133,57 @@ test('Command Centre finance dashboard filters charges and payments by the selec
   const periodQueries=queries.filter(query=>/school_fee_(charges|payments)|school_finance_adjustments/.test(query.sql));
   assert.ok(periodQueries.length>=2);
   assert.ok(periodQueries.every(query=>query.args.includes('term-1')));
+  const paymentQuery=periodQueries.find(query=>query.sql.includes('SELECT amount,payment_date,status'));
+  assert.match(paymentQuery.sql,/status='CONFIRMED'/);
+  assert.match(paymentQuery.sql,/school_fee_payment_reversals/);
+ }finally{db.query=previous;}
+});
+
+test('Command Centre attendance returns a latest-day aggregate for the selected period',async()=>{
+ const previous=db.query,queries=[];
+ db.query=async(sql,args=[])=>{
+  queries.push({sql,args});
+  return {rows:[{attendance_date:'2026-10-12',class_id:'class-1',class_name:'Grade 1',stream:'A',total_count:35,present_count:32}]};
+ };
+ try{
+  const res=response();
+  await routeHandler(operationsRouter,'/:schoolId/attendance','get')({
+   params:{schoolId:'school-1'},
+   query:{academic_year_id:'year-1',term_id:'term-1',summary:'latest'},
+   user:{role:'ADMIN'}
+  },res);
+  assert.equal(res.data[0].total_count,35);
+  assert.equal(res.data[0].present_count,32);
+  assert.deepEqual(queries[0].args,['school-1','year-1','term-1']);
+  assert.match(queries[0].sql,/ORDER BY ar\.attendance_date DESC LIMIT 1/);
+  assert.match(queries[0].sql,/ar\.academic_year_id=\$2/);
+  assert.match(queries[0].sql,/ar\.term_id=\$3/);
+  assert.match(queries[0].sql,/count\(\*\) FILTER\(WHERE ar\.status IN \('PRESENT','LATE'\)\)/);
+  assert.doesNotMatch(queries[0].sql,/JOIN learners/);
+ }finally{db.query=previous;}
+});
+
+test('Command Centre academic trend endpoint returns only the selected-year class aggregates',async()=>{
+ const previous=db.query,queries=[];
+ db.query=async(sql,args=[])=>{
+  queries.push({sql,args});
+  if(sql.includes('SELECT id FROM academic_years'))return {rows:[{id:'year-1'}]};
+  return {rows:[{term_no:1,term_name:'Term 1',class_id:'class-1',class_name:'Grade 1',average:'74.50',learners:30}]};
+ };
+ try{
+  const res=response();
+  await routeHandler(communicationsRouter,'/:schoolId/analytics/dashboard','get')({
+   params:{schoolId:'school-1'},
+   query:{academic_year_id:'year-1'},
+   user:{role:'ADMIN'}
+  },res);
+  assert.equal(res.data.academic_year_id,'year-1');
+  assert.equal(res.data.class_trends[0].average,'74.50');
+  const trendQuery=queries.find(query=>query.sql.includes('FROM marks m'));
+  assert.deepEqual(trendQuery.args,['school-1','year-1']);
+  assert.match(trendQuery.sql,/m\.academic_year_id=\$2/);
+  assert.match(trendQuery.sql,/tm\.academic_year_id=m\.academic_year_id/);
+  assert.match(trendQuery.sql,/a\.academic_year_id=m\.academic_year_id/);
  }finally{db.query=previous;}
 });
 
@@ -146,4 +198,10 @@ test('changing the portal year refreshes year-specific learner counts and roster
  assert.match(commandCentre,/\/api\/finance\/\$\{sid\}\/dashboard-overview\$\{periodQuery\}/);
  assert.match(commandCentre,/\/api\/people\/\$\{sid\}\/admission-applications\$\{periodQuery\}/);
  assert.match(commandCentre,/z7_cache_' \+ sid \+ '_' \+ periodKey/);
+ assert.match(commandCentre,/attendance\$\{attendanceQuery\}/);
+ assert.match(commandCentre,/analytics\/dashboard\?\$\{analyticsFilters\}/);
+ assert.match(commandCentre,/if\(yearId&&termId\)\{/);
+ assert.match(commandCentre,/return \{overdue,outstanding:number\(summary\.outstanding\)\}/);
+ assert.match(commandCentre,/pendingFees=financeResult\?financeResult\.overdue:null/);
+ assert.doesNotMatch(commandCentre,/\/api\/communications\/\$\{sid\}\/analytics\$\{periodQuery\}/);
 });

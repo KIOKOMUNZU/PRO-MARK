@@ -81,6 +81,8 @@ router.get('/:schoolId/dashboard-overview',schoolBoundary,roles(...FINANCE_READ)
         AND ch.due_on<CURRENT_DATE AND ch.amount>COALESCE(paid.allocated,0)) overdue`,[sid,y,t]),
    db.query(`SELECT amount,payment_date,status FROM school_fee_payments
       WHERE school_id=$1
+        AND status='CONFIRMED'
+        AND NOT EXISTS(SELECT 1 FROM school_fee_payment_reversals r WHERE r.school_id=school_fee_payments.school_id AND r.payment_id=school_fee_payments.id)
         AND ($2::uuid IS NULL OR academic_year_id=$2) AND ($3::uuid IS NULL OR term_id=$3)
       ORDER BY payment_date DESC,created_at DESC LIMIT 100`,[sid,y,t])
   ]);
